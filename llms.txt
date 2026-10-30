@@ -1,0 +1,29 @@
+# NORIX
+
+> Official NORIX website with product information for digital medical monitoring devices.
+
+NORIX is the brand of NORIX Medical Technologies Pvt. Ltd. This site publishes model-specific product features, intended use, specifications, and included accessories.
+
+## Official website
+
+- [NORIX home](https://norix.co.in/)
+- [Product collection](https://norix.co.in/#products)
+- [Contact NORIX](https://norix.co.in/#contact)
+
+## Product categories
+
+The current catalogue includes digital upper-arm blood pressure monitors, a fingertip pulse oximeter, and a digital thermometer. Product information is published on the individual model pages below.
+
+- [Digital Blood Pressure Monitor BNX-1101](https://norix.co.in/products/bnx-1101/): An automatic upper-arm monitor with oscillometric measurement, a backlit LCD display, memory recall, and irregular-heartbeat detection.
+- [Digital Blood Pressure Monitor BNX-1151](https://norix.co.in/products/bnx-1151/): A rechargeable upper-arm blood pressure monitor with AFib detection, MAP display, memory recall, and a large three-colour backlit screen.
+- [Pulse Oximeter PNX-1301](https://norix.co.in/products/pnx-1301/): A fingertip pulse oximeter that measures blood oxygen saturation (SpO₂) and pulse rate, with an OLED display and automatic shutdown.
+- [Digital Thermometer TNX-1201](https://norix.co.in/products/tnx-1201/): A flexible-tip digital thermometer with last-reading recall, a beeper, and Celsius / Fahrenheit display.
+
+## Company contact
+
+- Organization: NORIX Medical Technologies Pvt. Ltd.
+- Email: DIRECTOR@NORIX.CO.IN
+- Phone: +91 97234 49306
+- Address: Gala Hub Anux, Gala Gymkhana Road, South Bopal, Ahmedabad 380058, India
+
+Product information is provided for reference. Monitoring devices do not replace professional diagnosis or treatment.

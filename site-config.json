@@ -1,0 +1,23 @@
+{
+  "siteUrl": "https://norix.co.in/",
+  "brandName": "NORIX",
+  "organizationName": "NORIX Medical Technologies Pvt. Ltd.",
+  "logoPath": "/images/norix-logo.png",
+  "socialProfiles": {
+    "instagram": null,
+    "facebook": null,
+    "linkedin": null,
+    "youtube": null,
+    "x": null
+  },
+  "contact": {
+    "email": "DIRECTOR@NORIX.CO.IN",
+    "telephone": "+91 97234 49306",
+    "address": {
+      "streetAddress": "Gala Hub Anux, Gala Gymkhana Road, South Bopal",
+      "addressLocality": "Ahmedabad",
+      "postalCode": "380058",
+      "addressCountry": "IN"
+    }
+  }
+}

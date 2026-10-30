@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://norix.co.in/sitemap.xml
