@@ -144,7 +144,7 @@ export async function handleContactRequest(request, env, sendMail, now = Date.no
     return json(200, { ok: true });
   } catch (error) {
     idempotency.delete(cacheKey);
-    console.error('NORIX SMTP delivery failed.', error instanceof Error ? error.name : 'Unknown error');
+    console.error('NORIX SMTP delivery failed.', error instanceof Error ? error.message.match(/response (\d{3})\./)?.[1] || error.name : 'Unknown error');
     return json(502, { ok: false, message: 'We could not deliver your enquiry. Please try again.' });
   }
 }
