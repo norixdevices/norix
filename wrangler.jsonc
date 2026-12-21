@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "norix",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-10-23",
+  "observability": { "enabled": true },
+  "secrets": { "required": ["SMTP_USERNAME", "SMTP_PASSWORD"] },
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  }
+}

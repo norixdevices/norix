@@ -27,7 +27,7 @@ window.NORIX_PRODUCTS = {
         ['Pressure accuracy', '±3 mmHg (±0.4 kPa)'],
         ['Pulse allowable error', '±5%'],
         ['Power supply', 'DC 6.0 V; 4 × 1.5 V AAA batteries'],
-        ['Battery life', 'Approximately 150 uses at 6 measurements per day with 4 new alkaline batteries'],
+        ['Battery life', 'Approximately 150 uses when used 6 times a day with 4 new alkaline batteries'],
         ['Storage and transport temperature', '−20°C–55°C'],
         ['Storage and transport relative humidity', '10%–93% RH'],
         ['Storage and transport atmospheric pressure', '50 kPa–106 kPa'],
@@ -37,7 +37,7 @@ window.NORIX_PRODUCTS = {
         ['Weight', 'About 245 g (excluding batteries)'],
         ['Dimensions (L × W × H)', '148 mm × 103 mm × 70 mm'],
         ['Inflation and deflation', 'Automatic'],
-        ['Screen size and type', 'Approximately 8 in; backlit'],
+        ['Display size', 'Pending manufacturer confirmation (manual lists approx. 8 in)'],
         ['Package contents', 'Monitor, arm cuff, storage bag / protective case, batteries, USB-C cable, user manual with warranty page']
       ],
       applications: [
@@ -54,6 +54,7 @@ window.NORIX_PRODUCTS = {
         'User manual with warranty page'
       ],
       warranty: '3 years',
+      evidenceNote: 'The supplied instruction manual says “8 in (approx.)” for display size, but this value appears inconsistent with the device dimensions and was not corroborated on the package. Display size is omitted pending a corrected manufacturer specification.',
       related: ['bnx-1151', 'pnx-1301', 'tnx-1201']
     },
     {
@@ -108,6 +109,7 @@ window.NORIX_PRODUCTS = {
         'User manual with warranty page'
       ],
       warranty: '3 years',
+      evidenceNote: 'The supplied product documents describe AFib detection and a rechargeable 3.7 V battery, but do not provide AFib accuracy or validation results, or a battery-life estimate. Request current model-specific evidence from NORIX.',
       related: ['bnx-1101', 'pnx-1301', 'tnx-1201']
     },
     {
@@ -131,7 +133,7 @@ window.NORIX_PRODUCTS = {
       specifications: [
         ['SpO₂ measuring range', '70%–99%'],
         ['SpO₂ measurement accuracy', '±2% within 80%–99%; ±3% within 70%–79%; below 70%, not defined'],
-        ['SpO₂ resolution', '±1%'],
+        ['SpO₂ resolution', '±1% (as stated in the supplied product documentation)'],
         ['Pulse rate', '30 BPM–240 BPM'],
         ['Pulse rate accuracy', '±1 BPM or ±1% of the measured value, whichever is greater'],
         ['Measurement time', '8 seconds'],
@@ -148,7 +150,8 @@ window.NORIX_PRODUCTS = {
       applications: [
         'Measures blood oxygen saturation (SpO₂) and pulse rate. Suitable for hospitals, clinics, home care, and schools.',
         'Keep the finger still during measurement. Nail polish or artificial nails may affect accuracy. Avoid strong direct sunlight on the sensor.',
-        'Not intended for continuous monitoring. Do not use during MRI or CT scans.'
+        'Not intended for continuous monitoring. Do not use during MRI or CT scans.',
+        'This device is not a substitute for professional medical diagnosis or advice.'
       ],
       accessories: [
         'Pulse oximeter',
@@ -157,6 +160,7 @@ window.NORIX_PRODUCTS = {
         'User manual'
       ],
       warranty: '1 year',
+      evidenceNote: 'The supplied package and manual both state SpO₂ resolution as ±1%. The workbook suggests “1%”; this page retains the supplied document wording until NORIX confirms a correction.',
       related: ['bnx-1101', 'bnx-1151', 'tnx-1201']
     },
     {
@@ -189,6 +193,8 @@ window.NORIX_PRODUCTS = {
       applications: [
         'For human body temperature measurement orally, under the arm, or rectally.',
         'For oral measurement, place the tip under the tongue and keep the mouth closed. Keep the thermometer still until the completion signal.',
+        'For children, use only under adult supervision and keep the device and small parts away from children.',
+        'Clean the thermometer with a damp cloth and a suitable disinfectant, such as 70% alcohol. Do not immerse or expose it to water; the supplied packaging says the thermometer is not waterproof.',
         'Do not use the thermometer to diagnose or treat a health condition.'
       ],
       accessories: [

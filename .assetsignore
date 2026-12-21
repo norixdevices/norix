@@ -1,0 +1,14 @@
+_src/
+scripts/
+worker/
+node_modules/
+.git/
+.github/
+.gitignore
+.assetsignore
+wrangler.jsonc
+package.json
+package-lock.json
+REQUIREMENTS_CHECKLIST.md
+.env*
+.dev.vars*

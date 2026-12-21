@@ -26,7 +26,11 @@ vm.runInNewContext(await readFile(path.join(root, 'products-data.js'), 'utf8'), 
 const products = productsContext.window.NORIX_PRODUCTS?.products ?? [];
 const sitemap = await readFile(path.join(root, 'sitemap.xml'), 'utf8');
 const sitemapUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-const expectedUrls = ['https://norix.co.in/', ...products.map((product) => `https://norix.co.in/products/${product.id}/`)];
+const expectedUrls = [
+  'https://norix.co.in/',
+  ...['products', 'about', 'dealers', 'contact', 'privacy'].map((page) => `https://norix.co.in/${page}/`),
+  ...products.map((product) => `https://norix.co.in/products/${product.id}/`)
+];
 const indexedTitles = [];
 const indexedDescriptions = [];
 

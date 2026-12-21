@@ -54,22 +54,82 @@ if (year) year.textContent = String(new Date().getFullYear());
 const contactForm = document.querySelector('#contactForm');
 const formStatus = document.querySelector('#formStatus');
 if (contactForm && formStatus) {
-  contactForm.addEventListener('submit', (event) => {
+  const query = new URLSearchParams(window.location.search);
+  const modelSelect = contactForm.elements.namedItem('productModel');
+  const typeSelect = contactForm.elements.namedItem('enquiryType');
+  const requestedProduct = query.get('product');
+  const requestedType = query.get('type');
+  const productsById = { 'bnx-1101': 'BNX-1101', 'bnx-1151': 'BNX-1151', 'pnx-1301': 'PNX-1301', 'tnx-1201': 'TNX-1201' };
+  let submissionFingerprint = '';
+  let submissionKey = '';
+  if (modelSelect instanceof HTMLSelectElement && productsById[requestedProduct]) modelSelect.value = productsById[requestedProduct];
+  if (typeSelect instanceof HTMLSelectElement && ['dealer', 'documentation', 'other', 'product'].includes(requestedType)) typeSelect.value = requestedType;
+
+  const submitButton = contactForm.querySelector('button[type="submit"]');
+  contactForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!contactForm.reportValidity()) return;
     const formData = new FormData(contactForm);
-    const subject = `NORIX enquiry from ${formData.get('name')}`;
-    const body = [
-      `Name: ${formData.get('name')}`,
-      `Email: ${formData.get('email')}`,
-      `Phone: ${formData.get('phone')}`,
-      '',
-      'Enquiry:',
-      formData.get('message'),
-    ].join('\n');
-    formStatus.dataset.state = 'ready';
-    formStatus.textContent = 'Your email app should open with a draft. Review it and send it to complete your enquiry.';
-    window.location.href = `mailto:Norixdevices@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    if (String(formData.get('website') || '').trim()) {
+      formStatus.dataset.state = 'error';
+      formStatus.textContent = 'We could not submit this enquiry. Please try again or contact NORIX directly.';
+      return;
+    }
+    const submission = Object.fromEntries(formData.entries());
+    const nextFingerprint = JSON.stringify(submission);
+    if (nextFingerprint !== submissionFingerprint) {
+      submissionFingerprint = nextFingerprint;
+      submissionKey = crypto.randomUUID();
+    }
+
+    const previousButtonText = submitButton?.innerHTML;
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.setAttribute('aria-busy', 'true');
+      submitButton.textContent = 'Sending enquiry…';
+    }
+    formStatus.dataset.state = 'loading';
+    formStatus.textContent = 'Sending your enquiry securely…';
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': submissionKey },
+        body: nextFingerprint
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.ok !== true) throw new Error(result.message || 'The enquiry service did not accept the submission.');
+      formStatus.dataset.state = 'success';
+      formStatus.textContent = 'Thank you for contacting NORIX. Your enquiry has been submitted successfully.';
+      contactForm.reset();
+      submissionFingerprint = '';
+      submissionKey = '';
+    } catch {
+      formStatus.dataset.state = 'error';
+      formStatus.textContent = 'We could not deliver your enquiry online. Please email DIRECTOR@NORIX.CO.IN or call +91 97234 49306, then try again later.';
+    } finally {
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.removeAttribute('aria-busy');
+        submitButton.innerHTML = previousButtonText || 'Send enquiry';
+      }
+    }
   });
+}
+
+const whatsappLink = document.querySelector('[data-whatsapp-link]');
+if (whatsappLink) {
+  fetch(new URL('site-config.json', document.baseURI))
+    .then((response) => response.ok ? response.json() : null)
+    .then((config) => {
+      const number = String(config?.whatsappBusinessNumber || '').replace(/\D/g, '');
+      if (!number) return;
+      whatsappLink.href = `https://wa.me/${number}`;
+      whatsappLink.hidden = false;
+      whatsappLink.target = '_blank';
+      whatsappLink.rel = 'noopener noreferrer';
+    })
+    .catch(() => {});
 }
 
 const revealItems = [...document.querySelectorAll('[data-reveal]')];

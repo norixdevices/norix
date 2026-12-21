@@ -1,10 +1,12 @@
 {
   "name": "norix-static-site",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "node scripts/generate-site.mjs && node scripts/build-assets.mjs",
     "check": "node scripts/validate-site.mjs",
-    "check:responsive": "node scripts/check-responsive.mjs"
+    "check:responsive": "node scripts/check-responsive.mjs",
+    "test:worker": "node --test worker/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
