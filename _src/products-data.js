@@ -10,6 +10,7 @@ window.NORIX_PRODUCTS = {
       imageAlt: 'NORIX BNX-1101 digital blood pressure monitor, front view',
       imageWidth: 505,
       imageHeight: 505,
+      responsiveImages: [260, 505],
       features: [
         'Oscillometric measurement method',
         'Memory recall: 2 users × 99 readings',
@@ -67,6 +68,7 @@ window.NORIX_PRODUCTS = {
       imageAlt: 'NORIX BNX-1151 rechargeable blood pressure monitor with arm cuff and colour display',
       imageWidth: 387,
       imageHeight: 379,
+      responsiveImages: [240, 387],
       features: [
         'Atrial fibrillation (AFib) detection',
         'Mean arterial pressure (MAP) display',
@@ -122,6 +124,7 @@ window.NORIX_PRODUCTS = {
       imageAlt: 'NORIX PNX-1301 fingertip pulse oximeter with OLED display',
       imageWidth: 270,
       imageHeight: 406,
+      responsiveImages: [180, 270],
       features: [
         'Measurement time: approximately 8 seconds',
         'OLED display with multiple display modes and screen rotation',
@@ -173,6 +176,7 @@ window.NORIX_PRODUCTS = {
       imageAlt: 'NORIX TNX-1201 flexible-tip digital thermometer',
       imageWidth: 139,
       imageHeight: 774,
+      responsiveImages: [90, 139],
       features: [
         'Flexible tip',
         'Oral, underarm, or rectal measurement',

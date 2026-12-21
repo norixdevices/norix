@@ -26,7 +26,7 @@ This checklist tracks the 16 requests in the supplied `Key Changes` worksheet. �
 ## Priority 4 — Usability and performance
 
 - [x] **13. Small-text contrast:** redesigned the palette and raised supporting text sizes and contrast. Responsive checks cover 320–1440 px.
-- [ ] **14. Image optimization / responsive sizes:** intrinsic dimensions, lazy loading, and fetch priority are set where appropriate. Current supplied product images are already small PNGs; no generated WebP/AVIF variants or `srcset` were added in this pass.
+- [x] **14. Image optimization / responsive sizes:** generated 8 WebP variants across four product images, added responsive `srcset` picture sources with original PNG fallbacks, and build-time optimization. The native-size WebP outputs total about 64 KB versus about 679 KB for the four original PNGs (about 91% smaller).
 - [x] **15. CSS, fonts, headings, links:** introduced a single Manrope font request on generated pages, consolidated visual overrides, preserved one H1 per page, and added clean page routes. Existing source assets are still minified during build.
 - [x] **16. Privacy note and policy:** added a privacy page and contact-form note asking visitors not to submit patient or sensitive health data. The page accurately says the endpoint is pending deployment.
 

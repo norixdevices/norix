@@ -25,7 +25,7 @@ const staticPages = [
   {
     path: 'products', type: 'CollectionPage', title: 'NORIX Medical Devices | Product Collection',
     description: 'Browse NORIX blood pressure monitors, pulse oximeters, and digital thermometers. Compare models and open verified product information.',
-    content: () => `<p class="eyebrow">NORIX / PRODUCT COLLECTION</p><h1>Medical devices,<br><em>model by model.</em></h1><p class="page-lede">Browse the current NORIX range by measurement type. Each model page separates its listed features, specifications, intended use, and included accessories.</p><div class="catalogue-grid">${products.map((product) => `<a class="catalogue-card" href="./${product.id}/"><img src="../${escapeHtml(product.image)}" alt="${escapeHtml(product.imageAlt)}" width="${product.imageWidth}" height="${product.imageHeight}" loading="lazy"><span class="eyebrow">${escapeHtml(product.category.toUpperCase())}</span><h2>${escapeHtml(product.name)}</h2><p class="catalogue-model">${escapeHtml(product.model)}</p><span class="detail-enquiry">View product information ↗</span></a>`).join('')}</div>`
+    content: () => `<p class="eyebrow">NORIX / PRODUCT COLLECTION</p><h1>Medical devices,<br><em>model by model.</em></h1><p class="page-lede">Browse the current NORIX range by measurement type. Each model page separates its listed features, specifications, intended use, and included accessories.</p><div class="catalogue-grid">${products.map((product) => `<a class="catalogue-card" href="./${product.id}/">${productPicture(product, { prefix: '../', className: 'catalogue-picture', sizes: '(max-width: 600px) 90vw, 40vw' })}<span class="eyebrow">${escapeHtml(product.category.toUpperCase())}</span><h2>${escapeHtml(product.name)}</h2><p class="catalogue-model">${escapeHtml(product.model)}</p><span class="detail-enquiry">View product information ↗</span></a>`).join('')}</div>`
   },
   {
     path: 'about', type: 'AboutPage', title: 'About NORIX | Medical Device Product Information',
@@ -57,6 +57,13 @@ function productDescription(product) {
     'tnx-1201': 'NORIX TNX-1201 flexible-tip digital thermometer. Explore measurement range, use instructions, specifications, and included accessories.'
   };
   return known[product.id] ?? `NORIX ${product.model} ${product.name.toLowerCase()}. Explore verified features, intended use, specifications, and included accessories.`;
+}
+
+function productPicture(product, { prefix = '', className = '', sizes = '100vw', loading = 'lazy', priority = false } = {}) {
+  const basePath = product.image.replace(/\.png$/i, '');
+  const srcset = product.responsiveImages.map((width) => `${prefix}${basePath}-${width}.webp ${width}w`).join(', ');
+  const priorityAttribute = priority ? ' fetchpriority="high"' : '';
+  return `<picture${className ? ` class="${className}"` : ''}><source type="image/webp" srcset="${srcset}" sizes="${sizes}"><img src="${prefix}${escapeHtml(product.image)}" alt="${escapeHtml(product.imageAlt)}" width="${product.imageWidth}" height="${product.imageHeight}" loading="${loading}" decoding="async"${priorityAttribute}></picture>`;
 }
 
 function organizationSchema() {
@@ -203,7 +210,7 @@ function renderProduct(product) {
   <main id="productDetail" class="product-detail-main">
     <nav class="detail-breadcrumb" aria-label="Breadcrumb"><a href="../../products/">← Product collection</a><span aria-hidden="true">/</span><span>${escapeHtml(product.category)}</span><span aria-hidden="true">/</span><span class="breadcrumb-model" aria-current="page">${escapeHtml(product.model)}</span></nav>
     <section class="detail-overview" aria-labelledby="product-title">
-      <div class="detail-gallery"><img src="../../${escapeHtml(product.image)}" alt="${escapeHtml(product.imageAlt)}" width="${product.imageWidth}" height="${product.imageHeight}" fetchpriority="high" decoding="async"></div>
+      <div class="detail-gallery">${productPicture(product, { prefix: '../../', sizes: '(max-width: 800px) 100vw, 48vw', loading: 'eager', priority: true })}</div>
       <div class="detail-intro"><p class="eyebrow">${escapeHtml(product.category.toUpperCase())}</p><p class="detail-model">${escapeHtml(product.model)}</p><h1 id="product-title">${escapeHtml(product.name)}</h1><p class="detail-description">${escapeHtml(product.description)}</p><p class="detail-warranty"><span>Warranty</span><strong>${escapeHtml(product.warranty || 'Contact NORIX for details')}</strong></p><a class="detail-enquiry" href="../../index.html?product=${encodeURIComponent(product.id)}&amp;type=product#contact">Ask about ${escapeHtml(product.model)} ↗</a><a class="detail-secondary-link" href="../../dealers/">Dealer / distributor enquiries ↗</a></div>
     </section>
     <section class="quick-readout" aria-labelledby="at-a-glance"><p class="eyebrow">PRODUCT INFORMATION</p><h2 id="at-a-glance">At a glance</h2><p>${escapeHtml(product.description)}</p></section>

@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/generate-site.mjs && node scripts/build-assets.mjs",
+    "build": "node scripts/optimize-images.mjs && node scripts/generate-site.mjs && node scripts/build-assets.mjs",
+    "optimize:images": "node scripts/optimize-images.mjs",
     "check": "node scripts/validate-site.mjs",
     "check:responsive": "node scripts/check-responsive.mjs",
     "test:worker": "node --test worker/*.test.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "sharp": "^0.35.6"
   }
 }
