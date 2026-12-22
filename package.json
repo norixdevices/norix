@@ -1,16 +1,12 @@
 {
   "name": "norix-static-site",
   "private": true,
-  "type": "module",
   "scripts": {
-    "build": "node scripts/optimize-images.mjs && node scripts/generate-site.mjs && node scripts/build-assets.mjs",
-    "optimize:images": "node scripts/optimize-images.mjs",
+    "build": "node scripts/generate-site.mjs && node scripts/build-assets.mjs",
     "check": "node scripts/validate-site.mjs",
-    "check:responsive": "node scripts/check-responsive.mjs",
-    "test:worker": "node --test worker/*.test.mjs"
+    "check:responsive": "node scripts/check-responsive.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
-    "sharp": "^0.35.6"
+    "esbuild": "0.28.2"
   }
 }

@@ -7,11 +7,8 @@ NORIX is the brand of NORIX Medical Technologies Pvt. Ltd. This site publishes m
 ## Official website
 
 - [NORIX home](https://norix.co.in/)
-- [Product collection](https://norix.co.in/products/)
-- [About NORIX](https://norix.co.in/about/)
-- [Dealer and distributor enquiries](https://norix.co.in/dealers/)
-- [Contact NORIX](https://norix.co.in/contact/)
-- [Privacy information](https://norix.co.in/privacy/)
+- [Product collection](https://norix.co.in/#products)
+- [Contact NORIX](https://norix.co.in/#contact)
 
 ## Product categories
 
