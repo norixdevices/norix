@@ -1,29 +1,43 @@
-# NORIX
+# NORIX Medical Technologies
 
-> Official NORIX website with product information for digital medical monitoring devices.
+> Official corporate website and product catalogue for NORIX Medical Technologies Private Limited (302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058).
 
-NORIX is the brand of NORIX Medical Technologies Pvt. Ltd. This site publishes model-specific product features, intended use, specifications, and included accessories.
+## Key Pages
 
-## Official website
+- https://norix.co.in/
+- https://norix.co.in/about/
+- https://norix.co.in/products/
+- https://norix.co.in/products/blood-pressure-monitors/
+- https://norix.co.in/products/digital-thermometers/
+- https://norix.co.in/products/pulse-oximeters/
+- https://norix.co.in/products/bnx-1151/
+- https://norix.co.in/products/bnx-1101/
+- https://norix.co.in/products/tnx-1201/
+- https://norix.co.in/products/pnx-1301/
+- https://norix.co.in/solutions/
+- https://norix.co.in/distributors/
+- https://norix.co.in/resources/
+- https://norix.co.in/contact/
+- https://norix.co.in/privacy-policy/
+- https://norix.co.in/terms/
 
-- [NORIX home](https://norix.co.in/)
-- [Product collection](https://norix.co.in/#products)
-- [Contact NORIX](https://norix.co.in/#contact)
+## Current Available Products
 
-## Product categories
+- **BNX-1151 — Digital Blood Pressure Monitor** (https://norix.co.in/products/bnx-1151/): A rechargeable upper-arm blood pressure monitor with AFib detection, MAP display, memory recall, and a large three-colour backlit acrylic LCD screen.
+- **BNX-1101 — Digital Blood Pressure Monitor** (https://norix.co.in/products/bnx-1101/): An automatic upper-arm monitor with oscillometric measurement, a backlit LCD display, 2 × 99 memory recall, and arrhythmia detection.
+- **TNX-1201 — Digital Thermometer (Flexible Tip)** (https://norix.co.in/products/tnx-1201/): A flexible-tip digital thermometer featuring an acrylic-panel LCD display, last-reading recall, audible alert, and Celsius / Fahrenheit toggle.
+- **PNX-1301 — Pulse Oximeter** (https://norix.co.in/products/pnx-1301/): A compact fingertip pulse oximeter measuring blood oxygen saturation (SpO₂) and pulse rate in 8 seconds, with rotating HD OLED display and automatic shutdown.
 
-The current catalogue includes digital upper-arm blood pressure monitors, a fingertip pulse oximeter, and a digital thermometer. Product information is published on the individual model pages below.
+## Upcoming Pipeline (Not Yet Available)
 
-- [Digital Blood Pressure Monitor BNX-1101](https://norix.co.in/products/bnx-1101/): An automatic upper-arm monitor with oscillometric measurement, a backlit LCD display, memory recall, and irregular-heartbeat detection.
-- [Digital Blood Pressure Monitor BNX-1151](https://norix.co.in/products/bnx-1151/): A rechargeable upper-arm blood pressure monitor with AFib detection, MAP display, memory recall, and a large three-colour backlit screen.
-- [Pulse Oximeter PNX-1301](https://norix.co.in/products/pnx-1301/): A fingertip pulse oximeter that measures blood oxygen saturation (SpO₂) and pulse rate, with an OLED display and automatic shutdown.
-- [Digital Thermometer TNX-1201](https://norix.co.in/products/tnx-1201/): A flexible-tip digital thermometer with last-reading recall, a beeper, and Celsius / Fahrenheit display.
+- Glucometers (Blood Glucose Monitoring)
+- Fetal Dopplers (Maternal & Prenatal Monitoring)
+- Oxygen Concentrators (Respiratory Care)
+- Suction Apparatus (Hospital & Clinical Equipment)
 
-## Company contact
+## Contact
 
-- Organization: NORIX Medical Technologies Pvt. Ltd.
-- Email: DIRECTOR@NORIX.CO.IN
-- Phone: +91 97234 49306
-- Address: Gala Hub Anux, Gala Gymkhana Road, South Bopal, Ahmedabad 380058, India
-
-Product information is provided for reference. Monitoring devices do not replace professional diagnosis or treatment.
+- Distributor, Dealer & Institutional Enquiries: DIRECTOR@NORIX.CO.IN
+- General & Customer Product Enquiries: norixdevices@gmail.com
+- Phone & WhatsApp: +91 97234 49306
+- Location: 302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058

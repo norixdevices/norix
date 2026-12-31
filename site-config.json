@@ -1,8 +1,14 @@
 {
   "siteUrl": "https://norix.co.in/",
   "brandName": "NORIX",
-  "organizationName": "NORIX Medical Technologies Pvt. Ltd.",
+  "organizationName": "NORIX Medical Technologies Private Limited",
+  "foundedYear": 2026,
+  "tagline": "Precision You Can Trust.",
   "logoPath": "/images/norix-logo.png",
+  "logoLightPath": "/images/norix-logo-light.png",
+  "markPath": "/images/norix-mark.png",
+  "cataloguePdfPath": "/downloads/NORIX-Product-Catalogue.pdf",
+  "formEndpoint": "https://script.google.com/macros/s/AKfycbzuMoOijku2lrxCB-jtybi9rBxoed0hj9SzH64aeJL_O1itYhIB9ZKavMMlsABnhian/exec",
   "socialProfiles": {
     "instagram": null,
     "facebook": null,
@@ -12,12 +18,18 @@
   },
   "contact": {
     "email": "DIRECTOR@NORIX.CO.IN",
+    "b2bEmail": "DIRECTOR@NORIX.CO.IN",
+    "generalEmail": "norixdevices@gmail.com",
     "telephone": "+91 97234 49306",
+    "whatsappNumber": "919723449306",
+    "locationDisplay": "302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058",
     "address": {
-      "streetAddress": "Gala Hub Anux, Gala Gymkhana Road, South Bopal",
+      "streetAddress": "302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal",
       "addressLocality": "Ahmedabad",
+      "addressRegion": "Gujarat",
       "postalCode": "380058",
       "addressCountry": "IN"
     }
-  }
+  },
+  "stagingMode": false
 }
