@@ -1,1333 +1,1040 @@
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const site = JSON.parse(await readFile(path.join(root, 'site-config.json'), 'utf8'));
-const productsContext = { window: {} };
-vm.runInNewContext(await readFile(path.join(root, '_src', 'products-data.js'), 'utf8'), productsContext);
+const siteConfig = JSON.parse(await readFile(path.join(root, 'site-config.json'), 'utf8'));
 
-const categories = productsContext.window.NORIX_PRODUCTS?.categories ?? [];
-const products = productsContext.window.NORIX_PRODUCTS?.products ?? [];
-const upcomingProducts = productsContext.window.NORIX_PRODUCTS?.upcomingProducts ?? [];
-const baseUrl = site.siteUrl.replace(/\/$/, '');
+const ctx = { window: {} };
+vm.runInNewContext(await readFile(path.join(root, '_src', 'products-data.js'), 'utf8'), ctx);
+const { categories, products, upcomingProducts } = ctx.window.NORIX_PRODUCTS;
 
-if (!products.length) throw new Error('No products were found in _src/products-data.js.');
-for (const product of products) {
-  if (!/^[a-z0-9-]+$/.test(product.id)) throw new Error(`Unsafe product id: ${product.id}`);
-}
+const BASE = siteConfig.siteUrl.replace(/\/$/, '');
+const esc = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 
-const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (ch) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-})[ch]);
-
-const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
-const waLink = (text) => `https://wa.me/${site.contact.whatsappNumber}?text=${encodeURIComponent(text)}`;
-const telHref = `tel:${site.contact.telephone.replace(/\s+/g, '')}`;
-const b2bMailto = (subject) => `mailto:${site.contact.b2bEmail}?subject=${encodeURIComponent(subject)}`;
-const generalMailto = (subject) => `mailto:${site.contact.generalEmail}?subject=${encodeURIComponent(subject)}`;
-
-const clientConfigScript = `window.NORIX_CONFIG=${safeJson({
-  b2bEmail: site.contact.b2bEmail,
-  generalEmail: site.contact.generalEmail,
-  whatsappNumber: site.contact.whatsappNumber,
-  formEndpoint: site.formEndpoint || ''
-})};`;
-
-function organizationSchema() {
-  const profileUrls = Object.values(site.socialProfiles || {}).filter((u) => typeof u === 'string' && /^https:\/\//.test(u));
-  return {
-    '@type': 'Organization',
-    '@id': `${baseUrl}/#organization`,
-    name: site.organizationName,
-    alternateName: site.brandName,
-    foundingDate: String(site.foundedYear || 2026),
-    url: `${baseUrl}/`,
-    brand: { '@id': `${baseUrl}/#brand` },
-    logo: { '@type': 'ImageObject', url: `${baseUrl}${site.logoPath}` },
-    email: site.contact.b2bEmail,
-    telephone: site.contact.telephone,
-    address: { '@type': 'PostalAddress', ...site.contact.address },
-    contactPoint: [
-      {
-        '@type': 'ContactPoint',
-        contactType: 'sales',
-        email: site.contact.b2bEmail,
-        telephone: site.contact.telephone,
-        areaServed: 'IN'
-      },
-      {
-        '@type': 'ContactPoint',
-        contactType: 'customer support',
-        email: site.contact.generalEmail,
-        telephone: site.contact.telephone,
-        areaServed: 'IN'
-      }
-    ],
-    ...(profileUrls.length ? { sameAs: profileUrls } : {})
-  };
-}
-
-function websiteSchema() {
-  return {
-    '@type': 'WebSite',
-    '@id': `${baseUrl}/#website`,
-    url: `${baseUrl}/`,
-    name: site.brandName,
-    inLanguage: 'en-IN',
-    publisher: { '@id': `${baseUrl}/#organization` }
-  };
-}
-
-function brandSchema() {
-  return {
-    '@type': 'Brand',
-    '@id': `${baseUrl}/#brand`,
-    name: site.brandName,
-    url: `${baseUrl}/`
-  };
-}
-
-function breadcrumbSchema(url, items) {
-  return {
-    '@type': 'BreadcrumbList',
-    '@id': `${url}#breadcrumb`,
-    itemListElement: items.map(([name, itemUrl], idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name,
-      item: itemUrl
-    }))
-  };
-}
-
-function productSchema(product, url) {
-  return {
-    '@type': 'Product',
-    '@id': `${url}#product`,
-    name: `NORIX ${product.name} ${product.model}`,
-    sku: product.model,
-    mpn: product.model,
-    model: product.model,
-    description: product.description,
-    category: product.category,
-    image: `${baseUrl}/${product.image.replace(/^\//, '')}`,
-    brand: { '@type': 'Brand', name: site.brandName },
-    additionalProperty: (product.specifications ?? []).map(([name, value]) => ({
-      '@type': 'PropertyValue',
-      name,
-      value
-    }))
-  };
-}
-
-function renderPicture(product, fetchHigh = false) {
-  const fetchAttr = fetchHigh ? ' fetchpriority="high"' : ' loading="lazy"';
-  if (product.imageWebp) {
-    return `<picture>
-      <source srcset="/${escapeHtml(product.imageWebp)}" type="image/webp">
-      <img src="/${escapeHtml(product.image)}" alt="${escapeHtml(product.imageAlt)}" width="${product.imageWidth}" height="${product.imageHeight}"${fetchAttr} decoding="async">
-    </picture>`;
+const orgJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: siteConfig.organizationName,
+  alternateName: siteConfig.brandName,
+  url: siteConfig.siteUrl,
+  logo: `${BASE}${siteConfig.logoPath}`,
+  telephone: siteConfig.contact.telephone,
+  email: siteConfig.contact.email,
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: siteConfig.contact.address.streetAddress,
+    addressLocality: siteConfig.contact.address.addressLocality,
+    addressRegion: siteConfig.contact.address.addressRegion,
+    postalCode: siteConfig.contact.address.postalCode,
+    addressCountry: siteConfig.contact.address.addressCountry
   }
-  return `<img src="/${escapeHtml(product.image)}" alt="${escapeHtml(product.imageAlt)}" width="${product.imageWidth}" height="${product.imageHeight}"${fetchAttr} decoding="async">`;
-}
+};
 
-function renderProductCard(product) {
-  const searchStr = [
-    product.model,
-    product.name,
-    product.category,
-    product.description,
-    ...(product.features || [])
-  ].join(' ');
-  const highlights = (product.highlights || product.features.slice(0, 3))
-    .map((h) => `<li>${escapeHtml(h)}</li>`)
-    .join('');
-
-  return `<article class="product-card" data-product-card data-category="${escapeHtml(product.categorySlug)}" data-search="${escapeHtml(searchStr)}" data-reveal>
-    <a class="product-card-stage" href="/products/${escapeHtml(product.id)}/" aria-label="View ${escapeHtml(product.model)} ${escapeHtml(product.name)}">
-      ${renderPicture(product, false)}
-    </a>
-    <div class="product-card-body">
-      <div class="product-card-top">
-        <span class="model-badge">${escapeHtml(product.model)}</span>
-        <span class="warranty-pill">Warranty: ${escapeHtml(product.warranty)}</span>
-      </div>
-      <h3><a href="/products/${escapeHtml(product.id)}/">${escapeHtml(product.name)}</a></h3>
-      <ul class="product-highlights">${highlights}</ul>
-      <div class="product-card-actions">
-        <a class="text-link" href="/products/${escapeHtml(product.id)}/">View Specifications →</a>
-        <a class="btn btn-subtle btn-sm" href="/products/${escapeHtml(product.id)}/#enquire">Enquire</a>
-      </div>
-    </div>
-  </article>`;
-}
-
-function renderEnquiryForm({ id, formName, defaultType, showTypeSelect = true, prefillProduct = '', submitLabel = 'Submit Enquiry', heading = '', subtext = '' }) {
-  const typeControl = showTypeSelect
-    ? `<div class="form-field form-field--full">
-        <label for="${id}-type">Enquiry Type *</label>
-        <select id="${id}-type" name="inquiryType" required>
-          <option value="Distributor / Dealer Partnership"${defaultType === 'Distributor / Dealer Partnership' ? ' selected' : ''}>Distributor / Dealer Partnership</option>
-          <option value="Hospital / Institutional Bulk Enquiry"${defaultType === 'Hospital / Institutional Bulk Enquiry' ? ' selected' : ''}>Hospital / Institutional Bulk Enquiry</option>
-          <option value="Individual Customer / Product Enquiry"${defaultType === 'Individual Customer / Product Enquiry' ? ' selected' : ''}>Individual Customer / Product Enquiry</option>
-          <option value="Upcoming Product Interest"${defaultType === 'Upcoming Product Interest' ? ' selected' : ''}>Upcoming Product Interest</option>
-        </select>
-        <span class="field-error" aria-live="polite"></span>
-      </div>`
-    : `<input type="hidden" name="inquiryType" value="${escapeHtml(defaultType)}">`;
-
-  return `<div class="form-card">
-    ${heading ? `<h3 style="margin-bottom:8px;">${escapeHtml(heading)}</h3>` : ''}
-    ${subtext ? `<p style="margin-bottom:20px;font-size:14px;">${escapeHtml(subtext)}</p>` : ''}
-    <form id="${id}" data-norix-form="${escapeHtml(formName)}" data-default-type="${escapeHtml(defaultType)}" novalidate>
-      <input class="honeypot" type="text" name="website_url" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <div class="form-grid">
-        ${typeControl}
-        <div class="form-field">
-          <label for="${id}-name">Full Name *</label>
-          <input id="${id}-name" name="name" type="text" required autocomplete="name" placeholder="Your full name">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field">
-          <label for="${id}-company">Company / Hospital / Clinic</label>
-          <input id="${id}-company" name="company" type="text" autocomplete="organization" placeholder="Organization name">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field">
-          <label for="${id}-email">Email Address *</label>
-          <input id="${id}-email" name="email" type="email" required autocomplete="email" placeholder="you@company.com">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field">
-          <label for="${id}-phone">Phone / WhatsApp Number *</label>
-          <input id="${id}-phone" name="phone" type="tel" required autocomplete="tel" placeholder="+91 98XXXXXXXX">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field">
-          <label for="${id}-city">City &amp; State *</label>
-          <input id="${id}-city" name="city" type="text" required placeholder="e.g., Ahmedabad, Gujarat">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field">
-          <label for="${id}-product">Product / Model of Interest</label>
-          <input id="${id}-product" name="product" type="text" value="${escapeHtml(prefillProduct)}" placeholder="e.g., BNX-1151 or Catalogue">
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-        <div class="form-field form-field--full">
-          <label for="${id}-message">Enquiry Details *</label>
-          <textarea id="${id}-message" name="message" rows="4" required placeholder="Share your territory, estimated requirement, or product question..."></textarea>
-          <span class="field-error" aria-live="polite"></span>
-        </div>
-      </div>
-      <div style="margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-        <button type="submit" class="btn btn-primary">${escapeHtml(submitLabel)}</button>
-        <p class="routing-note" data-routing-note></p>
-      </div>
-      <div class="form-status" role="status" aria-live="polite"></div>
-    </form>
-  </div>`;
-}
-
-function renderLayout({
-  title,
-  description,
-  canonicalPath,
-  activeNav = '',
-  ogImage = `${baseUrl}/images/norix-social-card.jpg`,
-  ogImageAlt = 'NORIX Medical Technologies — Precision You Can Trust',
-  jsonLdGraph = [],
-  bodyContent,
-  mobileStickyBar = ''
-}) {
-  const canonicalUrl = canonicalPath === '/' ? `${baseUrl}/` : `${baseUrl}${canonicalPath}`;
-  const fullJsonLd = {
-    '@context': 'https://schema.org',
-    '@graph': [organizationSchema(), brandSchema(), websiteSchema(), ...jsonLdGraph]
-  };
-  const bodyClass = mobileStickyBar ? ' class="has-mobile-bar"' : '';
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#FAF8F5">
-  <meta name="robots" content="${site.stagingMode ? 'noindex,nofollow' : 'index,follow,max-image-preview:large'}">
-  <meta name="description" content="${escapeHtml(description)}">
-  <title>${escapeHtml(title)}</title>
-  <link rel="canonical" href="${canonicalUrl}">
-  <link rel="preload" href="/fonts/plus-jakarta-sans-600.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/style.css">
-  <link rel="icon" type="image/png" href="/images/norix-mark.png">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="en_IN">
-  <meta property="og:site_name" content="NORIX">
-  <meta property="og:title" content="${escapeHtml(title)}">
-  <meta property="og:description" content="${escapeHtml(description)}">
-  <meta property="og:url" content="${canonicalUrl}">
-  <meta property="og:image" content="${ogImage}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${escapeHtml(ogImageAlt)}">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="${escapeHtml(title)}">
-  <meta name="twitter:description" content="${escapeHtml(description)}">
-  <meta name="twitter:image" content="${ogImage}">
-  <script type="application/ld+json">${safeJson(fullJsonLd)}</script>
-</head>
-<body${bodyClass}>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
-
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand-logo-link" href="/" aria-label="NORIX Medical Technologies home">
-        <img class="brand-logo" src="/images/norix-logo.png" alt="NORIX Medical Technologies" width="879" height="202">
+function renderHeader(activeNav) {
+  return `
+  <header class="nav-shell">
+    <nav class="nav-pill" id="navPill" aria-label="Primary navigation">
+      <a href="/" class="nav-brand" aria-label="NORIX Home">
+        <img src="/images/norix-logo.png" alt="NORIX" class="logo-dark" width="879" height="202" />
+        <img src="/images/norix-logo-light.png" alt="NORIX" class="logo-light" width="880" height="192" />
       </a>
-
-      <nav class="nav-desktop" aria-label="Primary navigation">
-        <div class="nav-dropdown">
-          <button type="button" class="nav-dropdown-trigger" aria-expanded="false" aria-haspopup="true">
-            Products <span aria-hidden="true">▾</span>
-          </button>
-          <div class="nav-dropdown-menu" role="menu">
-            <a href="/products/" role="menuitem">All Products (Catalogue)</a>
-            <div class="nav-dropdown-divider"></div>
-            ${categories.map((c) => `<a href="/products/${escapeHtml(c.slug)}/" role="menuitem">${escapeHtml(c.name)}</a>`).join('')}
-            <div class="nav-dropdown-divider"></div>
-            <a href="/products/#upcoming" role="menuitem">Upcoming Pipeline</a>
-          </div>
-        </div>
-        <a class="nav-link" href="/solutions/"${activeNav === 'solutions' ? ' aria-current="page"' : ''}>Solutions</a>
-        <a class="nav-link" href="/distributors/"${activeNav === 'distributors' ? ' aria-current="page"' : ''}>Distributors</a>
-        <a class="nav-link" href="/resources/"${activeNav === 'resources' ? ' aria-current="page"' : ''}>Resources</a>
-        <a class="nav-link" href="/about/"${activeNav === 'about' ? ' aria-current="page"' : ''}>About</a>
-      </nav>
-
-      <div class="header-actions">
-        <a class="nav-link" href="/contact/"${activeNav === 'contact' ? ' aria-current="page"' : ''}>Contact</a>
-        <a class="btn btn-primary btn-sm" href="/distributors/">Partner With Us</a>
+      <div class="nav-links">
+        <button class="nav-link" id="dockTrigger" type="button" aria-expanded="false" aria-controls="productDock"${activeNav === 'products' ? ' aria-current="page"' : ''}>Products ▾</button>
+        <a href="/solutions/" class="nav-link"${activeNav === 'solutions' ? ' aria-current="page"' : ''}>Solutions</a>
+        <a href="/distributors/" class="nav-link"${activeNav === 'distributors' ? ' aria-current="page"' : ''}>Distributors</a>
+        <a href="/resources/" class="nav-link"${activeNav === 'resources' ? ' aria-current="page"' : ''}>Resources</a>
+        <a href="/about/" class="nav-link"${activeNav === 'about' ? ' aria-current="page"' : ''}>About</a>
       </div>
-
-      <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">
-        Menu
-      </button>
-    </div>
+      <div class="nav-actions">
+        <button class="btn-enquire" type="button" data-open-drawer="quoteDrawer">
+          <span class="o-dot" aria-hidden="true"></span> Enquire
+        </button>
+        <button class="menu-toggle" id="mobileMenuToggle" type="button" aria-expanded="false" aria-controls="mobileDrawer">Menu</button>
+      </div>
+    </nav>
   </header>
 
-  <div id="mobile-backdrop" class="mobile-drawer-backdrop"></div>
-  <aside id="mobile-drawer" class="mobile-drawer" aria-hidden="true" aria-label="Mobile navigation">
-    <div>
-      <div class="mobile-drawer-head">
-        <img class="brand-logo" src="/images/norix-logo.png" alt="NORIX" width="879" height="202" style="height:24px;">
-        <button type="button" class="mobile-close" aria-label="Close navigation menu">Close</button>
+  <div class="product-dock" id="productDock" aria-label="Product quick navigation">
+    <div class="dock-grid">
+      ${products
+        .map(
+          (p) => `
+      <a href="/products/${p.id}/" class="dock-item">
+        <img src="/${p.imageWebp}" alt="${esc(p.imageAlt)}" width="120" height="120" loading="lazy" />
+        <span class="dock-model">${esc(p.model)}</span>
+        <span class="dock-name">${esc(p.shortName)}</span>
+      </a>`
+        )
+        .join('')}
+    </div>
+    <div class="dock-foot">
+      <div class="dock-foot-links">
+        <a href="/products/">All Products</a>
+        ${categories.map((c) => `<a href="/products/${c.slug}/">${esc(c.shortName)}</a>`).join('')}
       </div>
-      <nav class="mobile-nav-list" aria-label="Mobile links">
+      <a href="${siteConfig.cataloguePdfPath}" class="text-link" download>Download Catalogue PDF →</a>
+    </div>
+  </div>
+
+  <div class="mobile-backdrop" id="mobileBackdrop"></div>
+  <aside class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <div>
+      <div class="drawer-head">
+        <img src="/images/norix-logo.png" alt="NORIX" style="height:22px;width:auto;" width="879" height="202" />
+        <button class="close-btn" id="mobileDrawerClose" type="button" aria-label="Close menu">×</button>
+      </div>
+      <nav class="mobile-nav-list">
         <a href="/">Home</a>
-        <a href="/products/">Product Catalogue</a>
-        ${categories.map((c) => `<a class="mobile-sublink" href="/products/${escapeHtml(c.slug)}/">${escapeHtml(c.shortName)}</a>`).join('')}
-        <a href="/solutions/">Healthcare Solutions</a>
-        <a href="/distributors/">Distributor Partnerships</a>
-        <a href="/resources/">Resources &amp; Downloads</a>
+        <a href="/products/">All Products</a>
+        ${products.map((p) => `<a href="/products/${p.id}/" class="sub">${esc(p.model)} — ${esc(p.shortName)}</a>`).join('')}
+        <a href="/solutions/">Home &amp; Clinical Solutions</a>
+        <a href="/distributors/">Distributors &amp; B2B</a>
+        <a href="/resources/">Resources &amp; Catalogue</a>
         <a href="/about/">About NORIX</a>
         <a href="/contact/">Contact Us</a>
       </nav>
     </div>
-    <div class="mobile-drawer-foot">
-      <a class="btn btn-primary" href="/distributors/">Become a Distributor</a>
-      <a class="btn btn-secondary" href="${waLink('Hello NORIX Team, I would like to enquire about your medical devices.')}" target="_blank" rel="noopener noreferrer">WhatsApp ${escapeHtml(site.contact.telephone)}</a>
-      <a class="btn btn-subtle" href="${telHref}">Call ${escapeHtml(site.contact.telephone)}</a>
+    <div style="padding-top:18px;display:flex;flex-direction:column;gap:10px;">
+      <button type="button" class="btn-primary" data-open-drawer="quoteDrawer">Request Quote / Partnership</button>
+      <a href="${siteConfig.cataloguePdfPath}" class="btn-ghost" download>Download Catalogue PDF</a>
     </div>
-  </aside>
+  </aside>`;
+}
 
-  <main id="main-content">
-    ${bodyContent}
-  </main>
-
-  ${mobileStickyBar}
-
+function renderFooterAndDrawers() {
+  return `
   <footer class="site-footer">
-    <div class="container">
+    <div class="wrap">
       <div class="footer-grid">
         <div class="footer-col">
-          <a href="/" aria-label="NORIX home">
-            <img class="footer-logo" src="/images/norix-logo-light.png" alt="NORIX Medical Technologies" width="880" height="192" loading="lazy">
-          </a>
-          <p style="font-size:14px;color:rgba(255,255,255,0.72);max-width:30ch;margin-bottom:12px;">
-            ${escapeHtml(site.organizationName)}<br>
-            ${escapeHtml(site.tagline)}
-          </p>
-          <p style="font-size:13px;color:rgba(255,255,255,0.56);">${escapeHtml(site.contact.locationDisplay)}</p>
+          <img src="/images/norix-logo-light.png" alt="NORIX" class="footer-logo" width="880" height="192" loading="lazy" />
+          <p style="font-size:13.5px;line-height:1.65;max-width:34ch;">${esc(siteConfig.organizationName)} — ${esc(siteConfig.tagline)}</p>
+          <p style="font-size:12.5px;margin-top:12px;color:rgba(255,255,255,0.48);">${esc(siteConfig.contact.locationDisplay)}</p>
         </div>
-
+        <div class="footer-col">
+          <h3>Devices</h3>
+          <ul class="footer-links">
+            <li><a href="/products/">All Products</a></li>
+            ${products.map((p) => `<li><a href="/products/${p.id}/">${esc(p.model)} ${esc(p.shortName)}</a></li>`).join('')}
+          </ul>
+        </div>
         <div class="footer-col">
           <h3>Company</h3>
           <ul class="footer-links">
             <li><a href="/about/">About NORIX</a></li>
-            <li><a href="/solutions/">Healthcare Solutions</a></li>
-            <li><a href="/distributors/">Distributor Partnerships</a></li>
-            <li><a href="/resources/">Resources &amp; Downloads</a></li>
-            <li><a href="/contact/">Contact Us</a></li>
+            <li><a href="/solutions/">Solutions</a></li>
+            <li><a href="/distributors/">Distributors &amp; B2B</a></li>
+            <li><a href="/resources/">Resources &amp; Guides</a></li>
+            <li><a href="/contact/">Contact</a></li>
           </ul>
         </div>
-
         <div class="footer-col">
-          <h3>Products</h3>
+          <h3>Direct Contact</h3>
           <ul class="footer-links">
-            <li><a href="/products/">Full Product Catalogue</a></li>
-            ${categories.map((c) => `<li><a href="/products/${escapeHtml(c.slug)}/">${escapeHtml(c.shortName)}</a></li>`).join('')}
-            <li><a href="/products/#upcoming">Upcoming Pipeline</a></li>
-          </ul>
-        </div>
-
-        <div class="footer-col">
-          <h3>Enquiries</h3>
-          <ul class="footer-links">
-            <li><span style="color:rgba(255,255,255,0.5);font-size:12px;display:block;">Distributor &amp; Institutional:</span><a href="${b2bMailto('NORIX Distributor / Institutional Enquiry')}">${escapeHtml(site.contact.b2bEmail)}</a></li>
-            <li><span style="color:rgba(255,255,255,0.5);font-size:12px;display:block;">General &amp; Product Support:</span><a href="${generalMailto('NORIX Product Enquiry')}">${escapeHtml(site.contact.generalEmail)}</a></li>
-            <li><a href="${telHref}">Phone: ${escapeHtml(site.contact.telephone)}</a></li>
-            <li><a href="${waLink('Hello NORIX Team, I have an enquiry.')}" target="_blank" rel="noopener noreferrer">WhatsApp Business ↗</a></li>
+            <li><a href="tel:+919723449306">${esc(siteConfig.contact.telephone)}</a></li>
+            <li><a href="mailto:${esc(siteConfig.contact.b2bEmail)}">${esc(siteConfig.contact.b2bEmail)}</a></li>
+            <li><a href="mailto:${esc(siteConfig.contact.generalEmail)}">${esc(siteConfig.contact.generalEmail)}</a></li>
+            <li><a href="${siteConfig.cataloguePdfPath}" download>Product Catalogue (PDF)</a></li>
           </ul>
         </div>
       </div>
-
       <div class="footer-bottom">
-        <span>© <span id="currentYear">${site.foundedYear}</span> ${escapeHtml(site.organizationName)}. All rights reserved.</span>
+        <span>© ${siteConfig.foundedYear} ${esc(siteConfig.organizationName)}. All rights reserved.</span>
         <div class="footer-legal-links">
           <a href="/privacy-policy/">Privacy Policy</a>
-          <a href="/terms/">Terms &amp; Conditions</a>
+          <a href="/terms/">Terms of Use</a>
         </div>
       </div>
     </div>
   </footer>
 
-  <script>${clientConfigScript}</script>
+  <button class="o-scroll-indicator" id="scrollTopBtn" type="button" aria-label="Scroll progress and back to top">
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <circle class="o-scroll-track" cx="18" cy="18" r="14"></circle>
+      <circle class="o-scroll-fill" id="scrollFill" cx="18" cy="18" r="14"></circle>
+    </svg>
+  </button>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <aside class="drawer" id="specDrawer" aria-label="Full Technical Specifications">
+    <div class="drawer-head">
+      <div>
+        <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Technical Specification Sheet</span>
+        <h3 class="h3" id="specDrawerTitle" style="margin-top:4px;">Specifications</h3>
+      </div>
+      <button class="close-btn" type="button" data-close-drawer aria-label="Close specifications">×</button>
+    </div>
+    <div id="specDrawerList"></div>
+  </aside>
+
+  <aside class="drawer" id="quoteDrawer" aria-label="Quick Enquiry Drawer">
+    <div class="drawer-head">
+      <div>
+        <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Direct Enquiry</span>
+        <h3 class="h3" style="margin-top:4px;">Connect with NORIX</h3>
+      </div>
+      <button class="close-btn" type="button" data-close-drawer aria-label="Close enquiry drawer">×</button>
+    </div>
+    <form data-norix-form="quick-drawer" novalidate>
+      <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off" />
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-type">Enquiry Type</label>
+        <select id="qd-type" name="enquiryType">
+          <option value="Distributor / Bulk Procurement">Distributor / Bulk Procurement (B2B)</option>
+          <option value="Hospital / Clinic Supply">Hospital / Clinic Supply</option>
+          <option value="General Product Support">General Product Support / Consumer Query</option>
+        </select>
+        <span class="routing-note" data-routing-note></span>
+      </div>
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-name">Full Name *</label>
+        <input id="qd-name" name="name" type="text" required placeholder="Your full name" />
+        <span class="field-error"></span>
+      </div>
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-org">Company / Hospital (optional)</label>
+        <input id="qd-org" name="organization" type="text" placeholder="Organization name" />
+      </div>
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-email">Email *</label>
+        <input id="qd-email" name="email" type="email" required placeholder="you@company.com" />
+        <span class="field-error"></span>
+      </div>
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-phone">Phone / WhatsApp *</label>
+        <input id="qd-phone" name="phone" type="tel" required placeholder="+91 9XXXXXXXXX" />
+        <span class="field-error"></span>
+      </div>
+      <div class="form-field" style="margin-bottom:12px;">
+        <label for="qd-product">Product of Interest</label>
+        <select id="qd-product" name="product">
+          <option value="Full NORIX Range">Full NORIX Range</option>
+          ${products.map((p) => `<option value="${esc(p.model)} ${esc(p.name)}">${esc(p.model)} — ${esc(p.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-field" style="margin-bottom:14px;">
+        <label for="qd-msg">Message *</label>
+        <textarea id="qd-msg" name="message" rows="3" required placeholder="Tell us your city, models, or estimated volume"></textarea>
+        <span class="field-error"></span>
+      </div>
+      <button type="submit" class="btn-primary" style="width:100%;">Submit Enquiry</button>
+      <div class="form-status" data-form-status role="status" aria-live="polite"></div>
+    </form>
+  </aside>`;
+}
+
+function renderPage({
+  relPath,
+  title,
+  description,
+  activeNav,
+  ogImage = '/images/norix-social-card.jpg',
+  jsonLd = [orgJsonLd],
+  showIntro = false,
+  bodyHtml
+}) {
+  const canonical = relPath === 'index.html' ? `${BASE}/` : `${BASE}/${relPath.replace(/index\.html$/, '')}`;
+  const configInline = JSON.stringify({
+    b2bEmail: siteConfig.contact.b2bEmail,
+    generalEmail: siteConfig.contact.generalEmail,
+    whatsappNumber: siteConfig.contact.whatsappNumber,
+    formEndpoint: siteConfig.formEndpoint
+  });
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${esc(title)}</title>
+  <meta name="description" content="${esc(description)}" />
+  <link rel="canonical" href="${esc(canonical)}" />
+  <meta name="robots" content="${siteConfig.stagingMode ? 'noindex,nofollow' : 'index,follow'}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="${esc(siteConfig.brandName)}" />
+  <meta property="og:title" content="${esc(title)}" />
+  <meta property="og:description" content="${esc(description)}" />
+  <meta property="og:url" content="${esc(canonical)}" />
+  <meta property="og:image" content="${BASE}${ogImage}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${esc(title)}" />
+  <meta name="twitter:description" content="${esc(description)}" />
+  <meta name="twitter:image" content="${BASE}${ogImage}" />
+  <link rel="icon" type="image/png" href="/images/norix-mark.png" />
+  <link rel="stylesheet" href="/style.css" />
+  ${jsonLd.map((obj) => `<script type="application/ld+json">${JSON.stringify(obj)}</script>`).join('\n  ')}
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+  ${showIntro ? '<div class="aperture-intro" aria-hidden="true"><div class="aperture-ring"></div></div>' : ''}
+  ${renderHeader(activeNav)}
+  <main id="main">
+    ${bodyHtml}
+  </main>
+  ${renderFooterAndDrawers()}
+  <script>window.NORIX_CONFIG = ${configInline};</script>
+  <script src="/products-data.js" defer></script>
   <script src="/script.js" defer></script>
 </body>
 </html>
 `;
 }
 
-const generatedUrls = [];
-
-async function writePage(relPath, canonicalPath, html) {
-  const fullPath = path.join(root, relPath);
-  await mkdir(path.dirname(fullPath), { recursive: true });
-  await writeFile(fullPath, html, 'utf8');
-  generatedUrls.push(canonicalPath === '/' ? `${baseUrl}/` : `${baseUrl}${canonicalPath}`);
+function renderProductCard(p) {
+  return `
+  <article class="product-card" data-product-card data-category="${esc(p.categorySlug)}" data-search-text="${esc(`${p.model} ${p.name} ${p.category} ${p.description} ${p.highlights.join(' ')}`)}">
+    <a href="/products/${p.id}/" class="product-card-stage">
+      <picture>
+        <source srcset="/${p.imageWebp}" type="image/webp" />
+        <img src="/${p.image}" alt="${esc(p.imageAlt)}" width="${p.imageWidth}" height="${p.imageHeight}" loading="lazy" decoding="async" />
+      </picture>
+    </a>
+    <div class="product-card-body">
+      <div class="product-card-top">
+        <span class="model-badge">${esc(p.model)}</span>
+        <span class="warranty-pill">${esc(p.warranty)}</span>
+      </div>
+      <h3 class="h3"><a href="/products/${p.id}/">${esc(p.name)}</a></h3>
+      <p style="font-size:14px;color:var(--nx-ink-muted);">${esc(p.tagline)}</p>
+      <ul class="product-highlights">
+        ${p.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}
+      </ul>
+      <div class="product-card-actions">
+        <a href="/products/${p.id}/" class="text-link">Inspect Device →</a>
+        <button type="button" class="btn-ghost" style="padding:8px 14px;font-size:12.5px;" data-open-drawer="quoteDrawer">Enquire</button>
+      </div>
+    </div>
+  </article>`;
 }
 
-/* ==========================================================================
-   1. HOMEPAGE (/)
-   ========================================================================== */
-const heroProduct = products.find((p) => p.id === 'bnx-1151') || products[0];
-const homeBody = `
-  <section class="hero">
-    <div class="container hero-grid">
-      <div class="hero-copy">
-        <p class="eyebrow">NORIX MEDICAL TECHNOLOGIES · INDIA</p>
-        <h1>Precision You Can Trust in Everyday Healthcare.</h1>
-        <p class="lead">Dependable digital blood pressure monitors, flexible-tip thermometers, and pulse oximeters built for Indian homes, clinics, and hospitals.</p>
-        <div class="btn-group">
-          <a class="btn btn-primary" href="/distributors/">Become a Distributor</a>
-          <a class="btn btn-secondary" href="/products/">Explore Products</a>
-        </div>
-        <div class="hero-meta">
-          <div class="hero-meta-item">
-            <span>Current Lineup</span>
-            <strong>4 Verified Models</strong>
-          </div>
-          <div class="hero-meta-item">
-            <span>Focus</span>
-            <strong>Home &amp; Hospital Monitoring</strong>
-          </div>
-          <div class="hero-meta-item">
-            <span>Headquarters</span>
-            <strong>Ahmedabad, Gujarat</strong>
-          </div>
-        </div>
-      </div>
-      <div class="hero-stage">
-        ${renderPicture(heroProduct, true)}
-        <div class="hero-stage-caption">
-          <span class="mono" style="color:var(--crimson);font-weight:500;">${escapeHtml(heroProduct.model)}</span>
-          <a class="text-link" href="/products/${escapeHtml(heroProduct.id)}/">View ${escapeHtml(heroProduct.model)} →</a>
-        </div>
-      </div>
-    </div>
-  </section>
+const pages = [];
 
-  <section class="section">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-head-copy">
-          <p class="eyebrow">01 / PRODUCT CATEGORIES</p>
-          <h2>Focused Diagnostic Categories</h2>
-          <p>Explore our currently available digital monitoring devices designed for clarity, comfort, and reliable everyday readings.</p>
-        </div>
-        <a class="text-link" href="/products/">Full Product Catalogue →</a>
-      </div>
-      <div class="grid-3">
-        ${categories.map((cat) => {
-          const count = products.filter((p) => p.categorySlug === cat.slug).length;
-          return `<a class="category-card" href="/products/${escapeHtml(cat.slug)}/" data-reveal>
-            <div>
-              <span class="category-count">${count} ${count === 1 ? 'Model' : 'Models'} Available</span>
-              <h3 style="margin-top:10px;margin-bottom:10px;">${escapeHtml(cat.name)}</h3>
-              <p style="font-size:14px;">${escapeHtml(cat.summary)}</p>
-            </div>
-            <span class="text-link">Explore Category →</span>
-          </a>`;
-        }).join('')}
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-surface">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-head-copy">
-          <p class="eyebrow">02 / CURRENT LINEUP</p>
-          <h2>Available NORIX Medical Devices</h2>
-          <p>Every model page lists verified specifications, intended use, and included accessories—with direct enquiry and WhatsApp support.</p>
-        </div>
-        <a class="btn btn-subtle btn-sm" href="${escapeHtml(site.cataloguePdfPath)}" download>Download Catalogue PDF</a>
-      </div>
-      <div class="grid-2">
-        ${products.map(renderProductCard).join('')}
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <p class="eyebrow">03 / ABOUT NORIX</p>
-        <h2 style="margin-bottom:16px;">Making Everyday Healthcare Simpler, Smarter, and More Accessible.</h2>
-        <p class="lead" style="margin-bottom:16px;">Established in 2026 in Ahmedabad, Gujarat, NORIX Medical Technologies Private Limited sources medical devices from established, licensed manufacturers and brings them to India under the NORIX brand.</p>
-        <p style="margin-bottom:24px;">We focus on product quality, transparent specifications, and long-term trust with distributors, healthcare institutions, and families.</p>
-        <a class="text-link" href="/about/">Read Our Story &amp; Vision →</a>
-      </div>
-      <div class="pillar-list">
-        <div class="pillar-item" data-reveal>
-          <h3>Licensed OEM / ODM Sourcing</h3>
-          <p style="font-size:14px;">Partnering with established, licensed medical device manufacturers to deliver dependable monitoring equipment under strict quality expectations.</p>
-        </div>
-        <div class="pillar-item" data-reveal>
-          <h3>Honest, Clear Specifications</h3>
-          <p style="font-size:14px;">Every product page publishes verified technical parameters, intended applications, and box contents—without inflated claims.</p>
-        </div>
-        <div class="pillar-item" data-reveal>
-          <h3>Dedicated Pan-India Partner Support</h3>
-          <p style="font-size:14px;">Direct communication channels for regional medical distributors, dealers, hospitals, and institutional procurement teams.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-surface">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-head-copy">
-          <p class="eyebrow">04 / HEALTHCARE SOLUTIONS</p>
-          <h2>Built for Homes and Clinical Environments</h2>
-        </div>
-      </div>
-      <div class="grid-2">
-        <div class="solution-panel solution-panel--home" data-reveal>
-          <div>
-            <p class="eyebrow">HOME HEALTHCARE</p>
-            <h3 style="margin-bottom:12px;">Reliable Monitoring for Everyday Family Care</h3>
-            <p style="font-size:15px;">Intuitive one-touch blood pressure monitors, flexible-tip thermometers, and compact pulse oximeters designed so any family member can take clear readings with confidence.</p>
-          </div>
-          <a class="text-link" href="/solutions/#home-healthcare">Explore Home Healthcare →</a>
-        </div>
-        <div class="solution-panel solution-panel--hospital" data-reveal>
-          <div>
-            <p class="eyebrow">HOSPITALS &amp; INSTITUTIONS</p>
-            <h3 style="margin-bottom:12px;">Bulk Supply for Clinics, Hospitals &amp; Procurement</h3>
-            <p style="font-size:15px;">Consistent product documentation, direct institutional quotations, and dependable monitoring devices suited for OPD desks, wards, clinics, and diagnostic centres.</p>
-          </div>
-          <a class="btn btn-primary btn-sm" href="/solutions/#institutional-enquiry" style="align-self:flex-start;">Request Institutional Quote</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-dark">
-    <div class="container b2b-band-inner">
-      <div>
-        <p class="eyebrow">05 / DISTRIBUTOR &amp; DEALER PARTNERSHIPS</p>
-        <h2 style="margin-bottom:16px;">Partner With NORIX Across India</h2>
-        <p class="lead" style="margin-bottom:28px;">We are expanding our network of medical device distributors, surgical dealers, and healthcare retailers across India. Connect directly with our leadership team to discuss territory opportunities.</p>
-        <div class="btn-group">
-          <a class="btn btn-primary" href="/distributors/">Apply for Distributorship</a>
-          <a class="btn btn-outline-light" href="${waLink('Hello NORIX Team, I am interested in a Distributor / Dealer Partnership.')}" target="_blank" rel="noopener noreferrer">WhatsApp Business Team</a>
-        </div>
-      </div>
-      <ul class="b2b-list">
-        <li>Direct B2B desk: <strong style="color:#FFFFFF;">${escapeHtml(site.contact.b2bEmail)}</strong></li>
-        <li>Focused high-demand home &amp; clinical monitoring lineup</li>
-        <li>Clear product catalogue &amp; verified technical documentation</li>
-        <li>Expanding pipeline: glucometers, fetal Dopplers, oxygen concentrators &amp; suction apparatus</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="section section-tight">
-    <div class="container">
-      <div class="catalogue-strip">
-        <div>
-          <p class="eyebrow" style="margin-bottom:6px;">PRODUCT DOCUMENTATION</p>
-          <h3 style="margin-bottom:6px;">NORIX Official Product Catalogue (PDF)</h3>
-          <p style="font-size:14px;">Includes BNX-1151, BNX-1101, TNX-1201, and PNX-1301 — ready to share with hospitals and dealers.</p>
-        </div>
-        <div class="btn-group">
-          <a class="btn btn-primary" href="${escapeHtml(site.cataloguePdfPath)}" download>Download Catalogue PDF</a>
-          <a class="btn btn-subtle" href="/resources/">All Resources</a>
-        </div>
-      </div>
-    </div>
-  </section>
-`;
-
-await writePage('index.html', '/', renderLayout({
-  title: 'NORIX Medical Technologies | Digital Healthcare Devices',
-  description: 'NORIX Medical Technologies Private Limited supplies digital blood pressure monitors, flexible-tip thermometers, and pulse oximeters across India.',
-  canonicalPath: '/',
+/* 1. HOMEPAGE */
+pages.push({
+  relPath: 'index.html',
+  title: 'NORIX Medical Technologies — Digital Diagnostic Devices India',
+  description: 'NORIX Medical Technologies offers digital blood pressure monitors, flexible-tip thermometers, and OLED pulse oximeters for homes, clinics, and distributors.',
   activeNav: 'home',
-  bodyContent: homeBody
-}));
+  showIntro: true,
+  jsonLd: [
+    orgJsonLd,
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: siteConfig.organizationName,
+      url: siteConfig.siteUrl
+    }
+  ],
+  bodyHtml: `
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-center">
+        <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> ${esc(siteConfig.organizationName)}</span>
+        <h1 class="h1">Precision.<br />In every pulse.</h1>
+        <p class="lead">Clinical-grade diagnostic instruments engineered for quiet confidence at home, in clinics, and across hospital distribution networks.</p>
+        <div class="btn-group" style="justify-content:center;margin-top:6px;">
+          <a href="#norixOrbital" class="btn-primary">Explore the O-Ring Lineup ↓</a>
+          <a href="/distributors/" class="btn-ghost">Distributor &amp; B2B Partnership</a>
+        </div>
+      </div>
+    </div>
+  </section>
 
-/* ==========================================================================
-   2. ABOUT US (/about/)
-   ========================================================================== */
-const aboutBody = `
+  <section class="orbital-section" id="norixOrbital" data-dark-section="true">
+    <div class="wrap">
+      <div class="orbital-head">
+        <div>
+          <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Interactive Orbital O-Ring Showcase</span>
+          <h2 class="h2" style="margin-top:10px;color:#fff;">Select a device on the O.<br />Inspect every detail.</h2>
+        </div>
+        <div class="orbital-controls">
+          <button class="ctrl-pill" id="prevBtn" type="button">← Prev</button>
+          <button class="ctrl-pill is-playing" id="autoBtn" type="button"><span class="play-dot" aria-hidden="true"></span> <span id="autoText">Auto-Orbit ON</span></button>
+          <button class="ctrl-pill" id="nextBtn" type="button">Next →</button>
+        </div>
+      </div>
+
+      <div class="orbit-deck">
+        <div class="arc-notch" aria-hidden="true"></div>
+        <div class="half-o-arc" id="halfOArc" aria-hidden="true"></div>
+        <div class="orbit-pods" id="orbitPods"></div>
+      </div>
+
+      <div class="inspector-grid">
+        <div class="inspector-stage" id="inspectorStage">
+          <div class="device-canvas" id="deviceCanvas">
+            <img id="activeDeviceImg" src="/${products[0].imageWebp}" alt="${esc(products[0].imageAlt)}" width="1200" height="1200" fetchpriority="high" />
+            <div id="pinsLayer"></div>
+          </div>
+          <div class="stage-hint">TAP ANY PULSING CRIMSON O-RING TO INSPECT HARDWARE</div>
+        </div>
+
+        <div class="inspector-panel">
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="panel-badges">
+              <span class="model-pill" id="activeModel">${esc(products[0].model)}</span>
+              <span class="warranty-chip" id="activeWarranty">${esc(products[0].warranty)}</span>
+            </div>
+            <h3 class="h3" id="activeName" style="color:#fff;font-size:26px;">${esc(products[0].name)}</h3>
+            <p id="activeTagline" style="font-size:14.5px;color:var(--nx-ink-inv-muted);">${esc(products[0].tagline)}</p>
+          </div>
+          <div class="hotspot-tabs" id="hotspotTabs"></div>
+          <div class="active-spot-box">
+            <div class="spot-title" id="spotTitle">${esc(products[0].hotspots[0].title)}</div>
+            <p class="spot-desc" id="spotDesc">${esc(products[0].hotspots[0].desc)}</p>
+          </div>
+          <div class="mini-metrics" id="miniMetrics"></div>
+          <div class="panel-foot">
+            <a id="activeDetailLink" href="/products/${products[0].id}/" class="btn-light">Open Product Page →</a>
+            <button type="button" class="btn-outline-dark" id="openActiveSpecBtn">Full Specs</button>
+            <button type="button" class="btn-outline-dark" data-open-drawer="quoteDrawer">Request Quote</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-platinum" id="compare">
+    <div class="wrap">
+      <div class="compare-card" data-reveal>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;">
+          <div>
+            <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Side-by-Side Comparison</span>
+            <h2 class="h2" style="margin-top:8px;">BNX-1151 vs. BNX-1101</h2>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:10px;font-size:13.5px;font-weight:600;cursor:pointer;background:var(--nx-platinum);padding:10px 16px;border-radius:999px;">
+            <input type="checkbox" id="diffToggle" checked style="accent-color:var(--nx-crimson);width:16px;height:16px;" />
+            Highlight key differences
+          </label>
+        </div>
+        <div class="compare-grid">
+          <div class="compare-col">
+            <div class="compare-col-head">
+              <img src="/${products[0].imageWebp}" alt="${esc(products[0].imageAlt)}" width="120" height="120" loading="lazy" />
+              <div>
+                <span class="mono" style="font-size:11.5px;color:var(--nx-crimson);font-weight:600;">BNX-1151</span>
+                <h3 class="h3"><a href="/products/bnx-1151/">Rechargeable Flagship</a></h3>
+              </div>
+            </div>
+            <div class="compare-rows">
+              <div class="c-row is-diff" data-diff="1"><span>Power Supply</span><span>Rechargeable 3.7 V + USB-C</span></div>
+              <div class="c-row is-diff" data-diff="1"><span>Display</span><span>9.5 cm 3-Colour Backlit Acrylic</span></div>
+              <div class="c-row is-diff" data-diff="1"><span>Advanced Screening</span><span>AFib + MAP + Arrhythmia</span></div>
+              <div class="c-row"><span>Pressure Accuracy</span><span>±3 mmHg (±0.4 kPa)</span></div>
+              <div class="c-row"><span>Memory &amp; Cuff</span><span>2 × 99 Readings · 22–36 cm</span></div>
+              <div class="c-row"><span>Warranty</span><span>3 Years (T&amp;C apply)</span></div>
+            </div>
+          </div>
+          <div class="compare-col">
+            <div class="compare-col-head">
+              <img src="/${products[1].imageWebp}" alt="${esc(products[1].imageAlt)}" width="120" height="120" loading="lazy" />
+              <div>
+                <span class="mono" style="font-size:11.5px;color:var(--nx-ink-muted);font-weight:600;">BNX-1101</span>
+                <h3 class="h3"><a href="/products/bnx-1101/">Everyday Clinical</a></h3>
+              </div>
+            </div>
+            <div class="compare-rows">
+              <div class="c-row is-diff" data-diff="1"><span>Power Supply</span><span>4 × AAA Batteries + USB-C</span></div>
+              <div class="c-row is-diff" data-diff="1"><span>Display</span><span>Backlit White LCD + WHO Bar</span></div>
+              <div class="c-row is-diff" data-diff="1"><span>Advanced Screening</span><span>Arrhythmia Detection</span></div>
+              <div class="c-row"><span>Pressure Accuracy</span><span>±3 mmHg (±0.4 kPa)</span></div>
+              <div class="c-row"><span>Memory &amp; Cuff</span><span>2 × 99 Readings · 22–36 cm</span></div>
+              <div class="c-row"><span>Warranty</span><span>3 Years (T&amp;C apply)</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-light">
+    <div class="wrap">
+      <div data-reveal>
+        <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Built for Home &amp; Institutional Scale</span>
+        <h2 class="h2" style="margin-top:10px;">Engineered numbers.<br />Not empty claims.</h2>
+      </div>
+      <div class="bento-grid" data-reveal>
+        <div class="bento-tile bento-tile--accent">
+          <div class="bento-num">±3 <span style="font-size:0.55em;font-weight:500;">mmHg</span></div>
+          <div class="bento-sub">Oscillometric pressure accuracy across BNX-1151 and BNX-1101 monitors.</div>
+        </div>
+        <div class="bento-tile">
+          <div class="bento-num">8 <span style="font-size:0.55em;font-weight:500;">sec</span></div>
+          <div class="bento-sub">Fast SpO₂ and pulse rate readout on the PNX-1301 fingertip oximeter.</div>
+        </div>
+        <div class="bento-tile">
+          <div class="bento-num">±0.1°C</div>
+          <div class="bento-sub">High-precision flexible-tip temperature sensing on TNX-1201.</div>
+        </div>
+        <div class="bento-tile">
+          <div class="bento-num">3 <span style="font-size:0.55em;font-weight:500;">Years</span></div>
+          <div class="bento-sub">Backed warranty on NORIX BP monitors (1 year on TNX-1201 &amp; PNX-1301).</div>
+        </div>
+      </div>
+
+      <div class="dual-grid" data-reveal>
+        <div class="dual-card dual-card--home">
+          <div>
+            <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> For Families &amp; Home Care</span>
+            <h3 class="h3" style="margin-top:10px;font-size:26px;">Effortless clarity on day one.</h3>
+            <p style="color:var(--nx-ink-muted);margin-top:10px;font-size:15px;">One-touch operation, large readable displays, protective storage cases, and clear guidance for daily home vital tracking.</p>
+          </div>
+          <div class="btn-group">
+            <a href="/products/" class="btn-primary">Browse All Products</a>
+            <a href="/solutions/" class="btn-ghost">Home Care Solutions</a>
+          </div>
+        </div>
+        <div class="dual-card dual-card--b2b">
+          <div style="position:relative;z-index:2;">
+            <span class="eyebrow" style="color:#ff8b97;"><span class="o-dot" aria-hidden="true"></span> For Distributors &amp; Hospitals</span>
+            <h3 class="h3" style="margin-top:10px;font-size:26px;color:#fff;">Partner with NORIX across India.</h3>
+            <p style="color:var(--nx-ink-inv-muted);margin-top:10px;font-size:15px;">Direct supply from Ahmedabad, Gujarat with expanding diagnostic pipeline: Glucometers, Fetal Dopplers, Oxygen Concentrators, and Suction Apparatus.</p>
+          </div>
+          <div class="btn-group" style="position:relative;z-index:2;">
+            <a href="/distributors/" class="btn-light">Distributor Program</a>
+            <a href="${siteConfig.cataloguePdfPath}" class="btn-outline-dark" download>Catalogue PDF</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>`
+});
+
+/* 2. PRODUCTS CATALOGUE (/products/) */
+pages.push({
+  relPath: 'products/index.html',
+  title: 'NORIX Diagnostic Products — BP Monitors, Thermometers & Oximeters',
+  description: 'Explore the complete NORIX diagnostic lineup: BNX-1151 & BNX-1101 blood pressure monitors, TNX-1201 flexible-tip thermometer, and PNX-1301 OLED pulse oximeter.',
+  activeNav: 'products',
+  bodyHtml: `
   <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">About Us</span></nav>
-      <p class="eyebrow">ABOUT NORIX</p>
-      <h1>Precision You Can Trust.</h1>
-      <p class="lead">NORIX Medical Technologies Private Limited is an Ahmedabad-based medical technology company established in 2026, dedicated to making everyday healthcare simpler, smarter, and more accessible.</p>
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Products</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Diagnostic Lineup</span>
+      <h1 class="h1" style="margin-top:10px;">Clinical precision.<br />Four core instruments.</h1>
+      <p class="lead" style="margin-top:14px;">Filter by category or search by model code, measurement feature, or specification.</p>
     </div>
   </section>
-
-  <section class="section">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <p class="eyebrow">WHO WE ARE</p>
-        <h2 style="margin-bottom:16px;">A Brand-Led Medical Technology Company Built on Trust</h2>
-        <p style="margin-bottom:16px;">We specialize in digital blood pressure monitors, digital thermometers, and fingertip pulse oximeters for home healthcare and hospital environments across India, with plans to expand into international markets as we grow.</p>
-        <p style="margin-bottom:16px;">Our business model focuses on sourcing medical devices from established, licensed manufacturers under an OEM/ODM and third-party manufacturing approach, marketing them under the NORIX brand with strong emphasis on product quality, regulatory responsibility, and customer confidence.</p>
-        <p>At NORIX, we believe better healthcare begins with better choices.</p>
-      </div>
-      <div class="pillar-list">
-        <div class="pillar-item">
-          <p class="eyebrow" style="margin-bottom:6px;">OUR MISSION</p>
-          <p style="font-size:16px;color:var(--ink-primary);">To make reliable and accessible healthcare technology available to every home.</p>
-        </div>
-        <div class="pillar-item">
-          <p class="eyebrow" style="margin-bottom:6px;">OUR VISION</p>
-          <p style="font-size:16px;color:var(--ink-primary);">To become a trusted name in home healthcare through innovation, quality, and customer satisfaction.</p>
-        </div>
-        <div class="pillar-item">
-          <p class="eyebrow" style="margin-bottom:6px;">COMPANY DETAILS</p>
-          <p style="font-size:14px;"><strong>Legal Entity:</strong> ${escapeHtml(site.organizationName)}<br><strong>Established:</strong> ${site.foundedYear}<br><strong>Location:</strong> ${escapeHtml(site.contact.locationDisplay)}</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section-dark">
-    <div class="container" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
-      <div style="max-width:600px;">
-        <p class="eyebrow">PARTNERSHIPS</p>
-        <h2 style="margin-bottom:10px;">Looking to Distribute NORIX Devices?</h2>
-        <p>We welcome distributor, dealer, and institutional enquiries from across India.</p>
-      </div>
-      <div class="btn-group">
-        <a class="btn btn-primary" href="/distributors/">Become a Distributor</a>
-        <a class="btn btn-outline-light" href="/products/">Explore Products</a>
-      </div>
-    </div>
-  </section>
-`;
-
-await writePage('about/index.html', '/about/', renderLayout({
-  title: 'About NORIX Medical Technologies Private Limited',
-  description: 'Learn about NORIX Medical Technologies Private Limited, established in 2026 in Ahmedabad, our OEM/ODM quality-led sourcing model, mission, and vision.',
-  canonicalPath: '/about/',
-  activeNav: 'about',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/about/`, [['Home', `${baseUrl}/`], ['About Us', `${baseUrl}/about/`]])],
-  bodyContent: aboutBody
-}));
-
-/* ==========================================================================
-   3. PRODUCT CATALOGUE (/products/)
-   ========================================================================== */
-const catalogueBody = `
-  <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Products</span></nav>
-      <p class="eyebrow">PRODUCT CATALOGUE</p>
-      <h1>Current NORIX Medical Devices</h1>
-      <p class="lead">Browse our currently available digital monitoring lineup. Filter by category, search by model number, or download our official PDF catalogue.</p>
-      <div class="btn-group" style="margin-top:24px;">
-        <a class="btn btn-primary" href="/distributors/">Distributor &amp; Bulk Enquiries</a>
-        <a class="btn btn-subtle" href="${escapeHtml(site.cataloguePdfPath)}" download>Download Catalogue PDF</a>
-      </div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
+  <section class="section-platinum">
+    <div class="wrap">
       <div class="catalogue-controls">
-        <div class="filter-tabs" role="group" aria-label="Filter by product category">
-          <button type="button" class="filter-tab is-active" data-filter-category="all" aria-pressed="true">All (${products.length})</button>
-          ${categories.map((c) => {
-            const cnt = products.filter((p) => p.categorySlug === c.slug).length;
-            return `<button type="button" class="filter-tab" data-filter-category="${escapeHtml(c.slug)}" aria-pressed="false">${escapeHtml(c.shortName)} (${cnt})</button>`;
-          }).join('')}
+        <div class="filter-tabs" role="tablist" aria-label="Filter products by category">
+          <button type="button" class="filter-tab is-active" data-filter-category="all">All Devices (${products.length})</button>
+          ${categories.map((c) => `<button type="button" class="filter-tab" data-filter-category="${esc(c.slug)}">${esc(c.shortName)}</button>`).join('')}
         </div>
-        <div class="search-wrap">
-          <label class="visually-hidden" for="catalogueSearch">Search products by name, model, or feature</label>
-          <input id="catalogueSearch" class="search-input" type="search" placeholder="Search model or feature (e.g., BNX-1151)">
-        </div>
+        <input type="search" class="search-input" data-catalogue-search placeholder="Search model (e.g. BNX-1151, AFib, OLED)..." aria-label="Search NORIX products" />
       </div>
-
-      <p id="catalogueCount" class="mono" style="font-size:12px;color:var(--ink-muted);margin-bottom:20px;">Showing ${products.length} of ${products.length} available models</p>
-
-      <div class="grid-2">
+      <div class="grid-2" data-catalogue-grid>
         ${products.map(renderProductCard).join('')}
       </div>
-
-      <div id="catalogueEmpty" class="catalogue-empty" hidden>
-        <h3 style="margin-bottom:8px;">No matching models found</h3>
-        <p style="margin-bottom:16px;">Try searching for BNX-1151, BNX-1101, TNX-1201, or PNX-1301, or reset your filter.</p>
-        <button type="button" id="resetCatalogueFilter" class="btn btn-secondary btn-sm">Reset Filters</button>
+      <div class="sq-card sq-card--white" data-catalogue-empty hidden style="text-align:center;margin-top:20px;">
+        <h3 class="h3">No matching devices found</h3>
+        <p style="color:var(--nx-ink-muted);">Try clearing your search or selecting All Devices.</p>
       </div>
     </div>
   </section>
-
-  <section id="upcoming" class="section section-stage">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-head-copy">
-          <p class="eyebrow">FUTURE EXPANSION PIPELINE</p>
-          <h2>Upcoming Products (Not Yet Available)</h2>
-          <p>The devices below are currently under evaluation for future expansion. They are not yet available for sale or ordering, and specifications will be published only upon official launch.</p>
-        </div>
-        <a class="btn btn-secondary btn-sm" href="/contact/?interest=Upcoming+Products">Register Interest</a>
-      </div>
-      <div class="grid-4">
-        ${upcomingProducts.map((u) => `<article class="upcoming-card">
-          <span class="upcoming-badge">Upcoming — Not Yet Available</span>
-          <h3 style="margin-top:4px;">${escapeHtml(u.name)}</h3>
-          <p class="mono" style="font-size:11px;color:var(--ink-muted);">${escapeHtml(u.category)}</p>
-          <p style="font-size:14px;">${escapeHtml(u.summary)}</p>
-        </article>`).join('')}
+  <section class="section-light">
+    <div class="wrap">
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Expanding Pipeline</span>
+      <h2 class="h2" style="margin-top:10px;">Upcoming NORIX categories.</h2>
+      <div class="grid-4" style="margin-top:32px;">
+        ${upcomingProducts
+          .map(
+            (u) => `
+        <article class="sq-card">
+          <span class="mono" style="font-size:11px;color:var(--nx-crimson);text-transform:uppercase;">Planned Release</span>
+          <h3 class="h3">${esc(u.name)}</h3>
+          <p style="font-size:13.5px;color:var(--nx-ink-muted);">${esc(u.summary)}</p>
+        </article>`
+          )
+          .join('')}
       </div>
     </div>
-  </section>
-`;
+  </section>`
+});
 
-await writePage('products/index.html', '/products/', renderLayout({
-  title: 'Product Catalogue | NORIX Medical Technologies',
-  description: 'Explore NORIX digital blood pressure monitors (BNX-1151, BNX-1101), digital thermometer (TNX-1201), pulse oximeter (PNX-1301), and upcoming pipeline.',
-  canonicalPath: '/products/',
-  activeNav: 'products',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/products/`, [['Home', `${baseUrl}/`], ['Products', `${baseUrl}/products/`]])],
-  bodyContent: catalogueBody
-}));
-
-/* ==========================================================================
-   4. PRODUCT CATEGORY PAGES (/products/{categorySlug}/)
-   ========================================================================== */
+/* 3. CATEGORY PAGES */
 for (const cat of categories) {
   const catProducts = products.filter((p) => p.categorySlug === cat.slug);
-  const catPath = `/products/${cat.slug}/`;
-  const catBody = `
-    <section class="page-hero">
-      <div class="container">
-        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><a href="/products/">Products</a><span>/</span><span aria-current="page">${escapeHtml(cat.shortName)}</span></nav>
-        <p class="eyebrow">PRODUCT CATEGORY</p>
-        <h1>${escapeHtml(cat.name)}</h1>
-        <p class="lead">${escapeHtml(cat.summary)}</p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="container">
-        <div class="grid-2">
-          ${catProducts.map(renderProductCard).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="section section-surface section-tight">
-      <div class="container" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px;">
-        <div>
-          <h2 style="font-size:1.5rem;margin-bottom:6px;">Need Distributor or Institutional Pricing for ${escapeHtml(cat.shortName)}?</h2>
-          <p style="font-size:15px;">Reach our B2B team at ${escapeHtml(site.contact.b2bEmail)} or submit a partnership request.</p>
-        </div>
-        <div class="btn-group">
-          <a class="btn btn-primary" href="/distributors/">Distributor Enquiry</a>
-          <a class="btn btn-secondary" href="/products/">View Full Catalogue</a>
-        </div>
-      </div>
-    </section>
-  `;
-
-  await writePage(`products/${cat.slug}/index.html`, catPath, renderLayout({
-    title: `${cat.name} | NORIX Medical Technologies`,
-    description: `Explore NORIX ${cat.name.toLowerCase()} for home healthcare and hospitals in India. View verified specifications, features, and distributor enquiry options.`,
-    canonicalPath: catPath,
+  pages.push({
+    relPath: `products/${cat.slug}/index.html`,
+    title: `NORIX ${cat.name} — Clinical & Home Care`,
+    description: `Explore NORIX ${cat.name.toLowerCase()} engineered for clinical and home accuracy. Compare authentic models, technical specs, warranty, and B2B supply.`,
     activeNav: 'products',
-    jsonLdGraph: [breadcrumbSchema(`${baseUrl}${catPath}`, [
-      ['Home', `${baseUrl}/`],
-      ['Products', `${baseUrl}/products/`],
-      [cat.name, `${baseUrl}${catPath}`]
-    ])],
-    bodyContent: catBody
-  }));
+    bodyHtml: `
+    <section class="page-hero">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/products/">Products</a> / <span>${esc(cat.shortName)}</span></nav>
+        <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Category</span>
+        <h1 class="h1" style="margin-top:10px;">${esc(cat.name)}</h1>
+        <p class="lead" style="margin-top:14px;">${esc(cat.summary)}</p>
+      </div>
+    </section>
+    <section class="section-platinum">
+      <div class="wrap">
+        <div class="grid-2">${catProducts.map(renderProductCard).join('')}</div>
+      </div>
+    </section>`
+  });
 }
 
-/* ==========================================================================
-   5. INDIVIDUAL PRODUCT PAGES (/products/{id}/) — Preserving Existing URLs!
-   ========================================================================== */
-for (const product of products) {
-  const prodPath = `/products/${product.id}/`;
-  const prodUrl = `${baseUrl}${prodPath}`;
-  const ogImg = `${baseUrl}/images/norix-social-${product.id}.jpg`;
-  const related = (product.related || []).map((id) => products.find((p) => p.id === id)).filter(Boolean);
-  const waMsg = `Hello NORIX Team, I would like to enquire about ${product.name} (${product.model}).`;
-
-  const prodBody = `
-    <section class="page-hero">
-      <div class="container">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="/">Home</a><span>/</span>
-          <a href="/products/">Products</a><span>/</span>
-          <a href="/products/${escapeHtml(product.categorySlug)}/">${escapeHtml(product.category)}</a><span>/</span>
-          <span aria-current="page">${escapeHtml(product.model)}</span>
-        </nav>
-        <div class="product-hero-grid" style="margin-top:20px;">
-          <div class="product-detail-stage">
-            ${renderPicture(product, true)}
-          </div>
-          <div>
-            <p class="eyebrow">${escapeHtml(product.category)}</p>
-            <p class="mono" style="font-size:15px;font-weight:500;color:var(--crimson);margin-bottom:8px;">MODEL ${escapeHtml(product.model)}</p>
-            <h1 style="margin-bottom:16px;">${escapeHtml(product.name)}</h1>
-            <p class="lead" style="margin-bottom:22px;">${escapeHtml(product.description)}</p>
-            <div style="padding:14px 16px;background:var(--bg-stage);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:13px;color:var(--ink-muted);">Warranty Coverage</span>
-              <strong class="mono" style="font-size:14px;">${escapeHtml(product.warranty)}</strong>
-            </div>
-            <div class="btn-group">
-              <a class="btn btn-primary" href="#enquire">Enquire About ${escapeHtml(product.model)}</a>
-              <a class="btn btn-secondary" href="${waLink(waMsg)}" target="_blank" rel="noopener noreferrer">WhatsApp Enquiry</a>
-              <a class="btn btn-subtle" href="${escapeHtml(site.cataloguePdfPath)}" download>Catalogue PDF</a>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="container grid-2" style="align-items:start;">
-        <div>
-          <p class="eyebrow">01 / KEY FEATURES</p>
-          <h2 style="margin-bottom:18px;">Verified Features</h2>
-          <ul class="clean-list">
-            ${(product.features || []).map((f) => `<li>${escapeHtml(f)}</li>`).join('')}
-          </ul>
-        </div>
-        <div>
-          <p class="eyebrow">02 / APPLICATIONS &amp; USE</p>
-          <h2 style="margin-bottom:18px;">Intended Use &amp; Guidance</h2>
-          <ul class="clean-list" style="margin-bottom:28px;">
-            ${(product.applications || []).map((a) => `<li>${escapeHtml(a)}</li>`).join('')}
-          </ul>
-          <p class="eyebrow">03 / IN THE BOX</p>
-          <h3 style="margin-bottom:12px;">Included Accessories</h3>
-          <ul class="clean-list">
-            ${(product.accessories || []).map((acc) => `<li>${escapeHtml(acc)}</li>`).join('')}
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section class="section section-surface">
-      <div class="container">
-        <p class="eyebrow">04 / TECHNICAL SPECIFICATIONS</p>
-        <h2 style="margin-bottom:24px;">${escapeHtml(product.model)} Specifications</h2>
-        <div class="spec-table-wrap">
-          <table class="spec-table">
-            <caption class="visually-hidden">${escapeHtml(product.model)} verified technical specifications</caption>
-            <tbody>
-              ${(product.specifications || []).map(([k, v]) => `<tr><th scope="row">${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="enquire" class="section">
-      <div class="container grid-2" style="align-items:start;">
-        <div>
-          <p class="eyebrow">05 / PRODUCT ENQUIRY</p>
-          <h2 style="margin-bottom:14px;">Request Details or Bulk Pricing for ${escapeHtml(product.model)}</h2>
-          <p style="margin-bottom:20px;">Select your enquiry type below. Distributor, dealer, and hospital enquiries are routed directly to <strong>${escapeHtml(site.contact.b2bEmail)}</strong>; individual customer enquiries are routed to <strong>${escapeHtml(site.contact.generalEmail)}</strong>.</p>
-          <div class="btn-group">
-            <a class="btn btn-secondary btn-sm" href="${waLink(waMsg)}" target="_blank" rel="noopener noreferrer">WhatsApp ${escapeHtml(site.contact.telephone)}</a>
-            <a class="btn btn-subtle btn-sm" href="${telHref}">Call Directly</a>
-          </div>
-        </div>
-        ${renderEnquiryForm({
-          id: `form-${product.id}`,
-          formName: `product-${product.id}`,
-          defaultType: 'Distributor / Dealer Partnership',
-          showTypeSelect: true,
-          prefillProduct: `${product.model} — ${product.name}`,
-          submitLabel: `Enquire About ${product.model}`
-        })}
-      </div>
-    </section>
-
-    <section class="section section-surface section-tight">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-head-copy">
-            <p class="eyebrow">06 / EXPLORE THE RANGE</p>
-            <h2>Other Available Models</h2>
-          </div>
-          <a class="text-link" href="/products/">View All Products →</a>
-        </div>
-        <div class="grid-3">
-          ${related.map((item) => `<a class="category-card" href="/products/${escapeHtml(item.id)}/">
-            <div>
-              <span class="model-badge">${escapeHtml(item.model)}</span>
-              <h3 style="margin-top:8px;margin-bottom:8px;">${escapeHtml(item.name)}</h3>
-              <p style="font-size:14px;">${escapeHtml(item.description)}</p>
-            </div>
-            <span class="text-link">View Specifications →</span>
-          </a>`).join('')}
-        </div>
-      </div>
-    </section>
-  `;
-
-  const stickyBar = `<div class="mobile-sticky-bar" aria-label="Quick product actions">
-    <a class="btn btn-primary" href="#enquire">Enquire ${escapeHtml(product.model)}</a>
-    <a class="btn btn-secondary" href="${waLink(waMsg)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-  </div>`;
-
-  const metaDescriptions = {
-    'bnx-1151': 'NORIX BNX-1151 rechargeable digital blood pressure monitor with AFib detection, MAP display, and 2x99 memory. View specifications and enquire.',
-    'bnx-1101': 'NORIX BNX-1101 upper-arm digital blood pressure monitor with backlit LCD, arrhythmia detection, and 2x99 memory. View specs and enquire.',
-    'tnx-1201': 'NORIX TNX-1201 flexible-tip digital thermometer with ±0.2°F accuracy, °C/°F toggle, and last-reading recall. View specifications and enquire.',
-    'pnx-1301': 'NORIX PNX-1301 fingertip pulse oximeter with 8-second SpO₂ and pulse rate reading and rotating HD OLED display. View specs and enquire.'
+/* 4. INDIVIDUAL PRODUCT DETAIL PAGES (Each with its own Interactive O-Ring Inspector!) */
+for (const p of products) {
+  const related = products.filter((x) => p.related.includes(x.id));
+  const prodLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: `NORIX ${p.model} ${p.name}`,
+    sku: p.model,
+    brand: { '@type': 'Brand', name: 'NORIX' },
+    description: p.description,
+    image: `${BASE}/${p.image}`,
+    category: p.category
   };
-
-  await writePage(`products/${product.id}/index.html`, prodPath, renderLayout({
-    title: `${product.name} ${product.model} | NORIX`,
-    description: metaDescriptions[product.id] || `NORIX ${product.model} ${product.name.toLowerCase()}. View verified specifications, accessories, and enquiry options.`,
-    canonicalPath: prodPath,
+  pages.push({
+    relPath: `products/${p.id}/index.html`,
+    title: `NORIX ${p.model} ${p.shortName} — Specs & Features`,
+    description: `NORIX ${p.model} ${p.shortName}: explore verified technical specifications, clinical features, included accessories, ${p.warranty} warranty, and B2B options.`,
     activeNav: 'products',
-    ogImage: ogImg,
-    ogImageAlt: `NORIX ${product.model} ${product.name}`,
-    jsonLdGraph: [
-      productSchema(product, prodUrl),
-      breadcrumbSchema(prodUrl, [
-        ['Home', `${baseUrl}/`],
-        ['Products', `${baseUrl}/products/`],
-        [product.category, `${baseUrl}/products/${product.categorySlug}/`],
-        [`${product.model} ${product.name}`, prodUrl]
-      ])
-    ],
-    bodyContent: prodBody,
-    mobileStickyBar: stickyBar
-  }));
+    ogImage: `/images/norix-social-${p.id}.jpg`,
+    jsonLd: [orgJsonLd, prodLd],
+    bodyHtml: `
+    <section class="orbital-section" data-dark-section="true" data-product-inspector="${esc(p.id)}" style="padding-top:116px;">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb" style="color:rgba(255,255,255,0.55);">
+          <a href="/">Home</a> / <a href="/products/">Products</a> / <a href="/products/${esc(p.categorySlug)}/">${esc(p.category)}</a> / <span style="color:#fff;">${esc(p.model)}</span>
+        </nav>
+
+        <div class="inspector-grid" style="margin-top:20px;">
+          <div class="inspector-stage" style="background:radial-gradient(circle at 50% 48%, ${p.aura}, rgba(18,21,27,0.94) 64%), var(--nx-obsidian-card);">
+            <div class="device-canvas">
+              <picture>
+                <source srcset="/${p.imageWebp}" type="image/webp" />
+                <img src="/${p.image}" alt="${esc(p.imageAlt)}" width="${p.imageWidth}" height="${p.imageHeight}" fetchpriority="high" />
+              </picture>
+              ${p.hotspots
+                .map(
+                  (h, i) =>
+                    `<button type="button" class="o-pin${i === 0 ? ' is-active' : ''}" style="left:${h.x}%;top:${h.y}%;" aria-label="${esc(h.title)}"></button>`
+                )
+                .join('')}
+            </div>
+            <div class="stage-hint">TAP ANY PULSING CRIMSON O-RING TO INSPECT ${esc(p.model)}</div>
+          </div>
+
+          <div class="inspector-panel">
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div class="panel-badges">
+                <span class="model-pill">${esc(p.model)}</span>
+                <span class="warranty-chip">Warranty: ${esc(p.warranty)}</span>
+              </div>
+              <h1 class="h2" style="color:#fff;font-size:clamp(1.75rem,3vw,2.5rem);">${esc(p.name)}</h1>
+              <p style="font-size:15px;color:var(--nx-ink-inv-muted);">${esc(p.description)}</p>
+            </div>
+
+            <div class="hotspot-tabs">
+              ${p.hotspots.map((h, i) => `<button type="button" class="htab${i === 0 ? ' is-active' : ''}">${esc(h.label)}</button>`).join('')}
+            </div>
+
+            <div class="active-spot-box">
+              <div class="spot-title" data-spot-title>${esc(p.hotspots[0].title)}</div>
+              <p class="spot-desc" data-spot-desc>${esc(p.hotspots[0].desc)}</p>
+            </div>
+
+            <div class="mini-metrics">
+              ${p.heroSpecs.map(([v, l]) => `<div class="mm-card"><div class="mm-val">${esc(v)}</div><div class="mm-lbl">${esc(l)}</div></div>`).join('')}
+            </div>
+
+            <div class="panel-foot">
+              <button type="button" class="btn-light" data-open-drawer="quoteDrawer">Enquire About ${esc(p.model)}</button>
+              <a href="#specifications" class="btn-outline-dark">Full Specs ↓</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-light" id="specifications">
+      <div class="wrap">
+        <div class="grid-2" style="align-items:start;">
+          <div>
+            <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Key Features</span>
+            <h2 class="h2" style="margin-top:8px;margin-bottom:20px;">Engineered for daily accuracy.</h2>
+            <ul class="clean-list">${p.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+
+            <h3 class="h3" style="margin-top:34px;margin-bottom:14px;">What's in the Box</h3>
+            <ul class="clean-list">${p.accessories.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+
+            <h3 class="h3" style="margin-top:34px;margin-bottom:14px;">Usage &amp; Care Notes</h3>
+            <div class="notice-box">
+              ${p.applications.map((a) => `<p style="margin-bottom:8px;">${esc(a)}</p>`).join('')}
+            </div>
+          </div>
+
+          <div>
+            <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Technical Datasheet</span>
+            <h2 class="h2" style="margin-top:8px;margin-bottom:20px;">Full Specifications</h2>
+            <div class="spec-table-wrap">
+              <table class="spec-table">
+                <tbody>
+                  ${p.specifications.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}
+                  <tr><th>Warranty</th><td>${esc(p.warranty)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-platinum">
+      <div class="wrap">
+        <h2 class="h2" style="margin-bottom:28px;">Explore Other NORIX Devices</h2>
+        <div class="grid-3">${related.map(renderProductCard).join('')}</div>
+      </div>
+    </section>`
+  });
 }
 
-/* ==========================================================================
-   6. HEALTHCARE SOLUTIONS (/solutions/)
-   ========================================================================== */
-const solutionsBody = `
+/* 5. ABOUT */
+pages.push({
+  relPath: 'about/index.html',
+  title: 'About NORIX Medical Technologies Private Limited',
+  description: 'Learn about NORIX Medical Technologies Private Limited in Ahmedabad, Gujarat—our focus on reliable, accessible digital medical diagnostics for India.',
+  activeNav: 'about',
+  bodyHtml: `
   <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Healthcare Solutions</span></nav>
-      <p class="eyebrow">HEALTHCARE SOLUTIONS</p>
-      <h1>Everyday Monitoring for Homes &amp; Clinical Care</h1>
-      <p class="lead">Whether equipping a family home or procuring dependable vitals-monitoring devices for clinics and hospitals, NORIX delivers clear operation and verified documentation.</p>
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>About</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> About NORIX</span>
+      <h1 class="h1" style="margin-top:10px;">Built for dependable<br />everyday diagnostics.</h1>
+      <p class="lead" style="margin-top:14px;">${esc(siteConfig.organizationName)} develops practical, high-clarity medical monitoring devices engineered for both household wellness and professional clinical environments.</p>
     </div>
   </section>
-
-  <section id="home-healthcare" class="section">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <p class="eyebrow">01 / HOME HEALTHCARE</p>
-        <h2 style="margin-bottom:14px;">Simple, Clear Monitoring at Home</h2>
-        <p style="margin-bottom:18px;">Routine health tracking works best when devices are straightforward to read and effortless to operate. Our home healthcare lineup prioritizes one-touch controls, backlit screens, and memory recall.</p>
-        <ul class="clean-list" style="margin-bottom:24px;">
-          <li>Upper-arm digital BP monitors (BNX-1151 &amp; BNX-1101) with 2 × 99 user memory</li>
-          <li>Flexible-tip digital thermometer (TNX-1201) with °F / °C toggle and audible alert</li>
-          <li>Compact fingertip pulse oximeter (PNX-1301) with 8-second SpO₂ readout</li>
-        </ul>
-        <a class="btn btn-secondary" href="/products/">Browse Home Devices</a>
-      </div>
-      <div class="solution-panel solution-panel--hospital">
-        <div>
-          <p class="eyebrow">02 / HOSPITALS &amp; INSTITUTIONS</p>
-          <h2 style="font-size:1.65rem;margin-bottom:14px;">Bulk Supply for Hospitals, Clinics &amp; Nursing Homes</h2>
-          <p style="margin-bottom:16px;">We work directly with hospital purchase departments, clinics, diagnostic centres, and institutional buyers across India for bulk orders of our current monitoring range.</p>
-          <ul class="clean-list">
-            <li>Direct institutional quotations via <strong>${escapeHtml(site.contact.b2bEmail)}</strong></li>
-            <li>Transparent technical specification sheets for procurement review</li>
-            <li>Dedicated WhatsApp and phone coordination from Ahmedabad</li>
-          </ul>
+  <section class="section-platinum">
+    <div class="wrap">
+      <div class="grid-3">
+        <div class="sq-card sq-card--white">
+          <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> 01 Clarity</span>
+          <h2 class="h3">Readable by everyone</h2>
+          <p style="color:var(--nx-ink-muted);font-size:14.5px;">Large backlit acrylic displays, rotating HD OLED panels, and one-touch controls remove friction for seniors, families, and busy nurses.</p>
         </div>
-        <a class="btn btn-primary" href="#institutional-enquiry" style="align-self:flex-start;">Request Institutional Quote</a>
+        <div class="sq-card sq-card--white">
+          <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> 02 Accuracy</span>
+          <h2 class="h3">Repeatable clinical standards</h2>
+          <p style="color:var(--nx-ink-muted);font-size:14.5px;">Consistent ±3 mmHg oscillometric blood pressure tracking, ±0.1°C temperature sensing, and 8-second SpO₂ measurement backed by clear warranties.</p>
+        </div>
+        <div class="sq-card sq-card--dark">
+          <span class="eyebrow" style="color:#ff8b97;"><span class="o-dot" aria-hidden="true"></span> 03 Headquarters</span>
+          <h2 class="h3" style="color:#fff;">Ahmedabad, Gujarat</h2>
+          <p style="color:var(--nx-ink-inv-muted);font-size:14.5px;">${esc(siteConfig.contact.locationDisplay)} — supporting retail pharmacy and hospital distribution partners across India.</p>
+        </div>
       </div>
     </div>
-  </section>
+  </section>`
+});
 
-  <section id="institutional-enquiry" class="section section-surface">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <p class="eyebrow">INSTITUTIONAL PROCUREMENT</p>
-        <h2 style="margin-bottom:14px;">Request a Hospital or Bulk Quote</h2>
-        <p style="margin-bottom:20px;">Share your facility name, models of interest, and approximate quantity. Institutional enquiries are routed directly to <strong>${escapeHtml(site.contact.b2bEmail)}</strong>.</p>
-        <a class="btn btn-secondary btn-sm" href="${waLink('Hello NORIX Team, we would like to request an institutional/hospital bulk quote.')}" target="_blank" rel="noopener noreferrer">WhatsApp Institutional Desk</a>
-      </div>
-      ${renderEnquiryForm({
-        id: 'form-institutional',
-        formName: 'institutional-enquiry',
-        defaultType: 'Hospital / Institutional Bulk Enquiry',
-        showTypeSelect: false,
-        submitLabel: 'Submit Institutional Enquiry'
-      })}
-    </div>
-  </section>
-`;
-
-await writePage('solutions/index.html', '/solutions/', renderLayout({
-  title: 'Healthcare Solutions | NORIX Medical Technologies',
-  description: 'Explore NORIX healthcare monitoring solutions for home healthcare families and bulk procurement for hospitals, clinics, and institutions across India.',
-  canonicalPath: '/solutions/',
+/* 6. SOLUTIONS */
+pages.push({
+  relPath: 'solutions/index.html',
+  title: 'NORIX Home Care & Clinical Diagnostic Solutions',
+  description: 'Discover how NORIX blood pressure monitors, flexible-tip thermometers, and pulse oximeters serve both home health monitoring and hospital or clinic workflows.',
   activeNav: 'solutions',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/solutions/`, [['Home', `${baseUrl}/`], ['Healthcare Solutions', `${baseUrl}/solutions/`]])],
-  bodyContent: solutionsBody
-}));
-
-/* ==========================================================================
-   7. DISTRIBUTOR & DEALER PARTNERSHIPS (/distributors/) — #1 Priority Page
-   ========================================================================== */
-const distributorsBody = `
+  bodyHtml: `
   <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Distributor Partnerships</span></nav>
-      <p class="eyebrow">BUSINESS PARTNERSHIPS · INDIA</p>
-      <h1>Become an Authorized NORIX Distributor or Dealer</h1>
-      <p class="lead">Partner with NORIX Medical Technologies Private Limited to bring dependable home healthcare and clinical monitoring devices to your city, district, or state.</p>
-      <div class="btn-group" style="margin-top:24px;">
-        <a class="btn btn-primary" href="#distributor-form">Apply for Distributorship</a>
-        <a class="btn btn-secondary" href="${waLink('Hello NORIX Team, I would like to discuss Distributor / Dealer Partnership opportunities.')}" target="_blank" rel="noopener noreferrer">WhatsApp Business Team</a>
-        <a class="btn btn-subtle" href="${escapeHtml(site.cataloguePdfPath)}" download>Download Catalogue PDF</a>
-      </div>
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Solutions</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Applications</span>
+      <h1 class="h1" style="margin-top:10px;">Designed for home.<br />Ready for the clinic.</h1>
+      <p class="lead" style="margin-top:14px;">One unified standard of measurement clarity across daily family tracking, outpatient clinics, pharmacies, and hospital wards.</p>
     </div>
   </section>
+  <section class="section-platinum">
+    <div class="wrap">
+      <div class="dual-grid" style="margin-top:0;">
+        <div class="sq-card sq-card--white">
+          <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Home Care</span>
+          <h2 class="h2">Confidence for families</h2>
+          <ul class="clean-list">
+            <li>One-touch blood pressure monitoring with 2 × 99 dual-user memory on BNX-1151 &amp; BNX-1101</li>
+            <li>USB-C rechargeable BNX-1151 eliminates frequent disposable battery replacements</li>
+            <li>Gentle flexible-tip TNX-1201 thermometer with loud completion beep and °C/°F toggle</li>
+            <li>Compact 31.3 g PNX-1301 pulse oximeter with automatic shutdown</li>
+          </ul>
+          <a href="/products/" class="btn-primary" style="align-self:flex-start;">Explore Home Devices</a>
+        </div>
+        <div class="sq-card sq-card--dark">
+          <span class="eyebrow" style="color:#ff8b97;"><span class="o-dot" aria-hidden="true"></span> Clinical &amp; Institutional</span>
+          <h2 class="h2" style="color:#fff;">Built for procurement teams</h2>
+          <ul class="clean-list" style="color:var(--nx-ink-inv-muted);">
+            <li style="color:var(--nx-ink-inv-muted);">AFib &amp; Mean Arterial Pressure (MAP) screening on BNX-1151</li>
+            <li style="color:var(--nx-ink-inv-muted);">Clear technical datasheets and downloadable product catalogue for tenders</li>
+            <li style="color:var(--nx-ink-inv-muted);">Direct manufacturer supply and warranty support from Ahmedabad</li>
+            <li style="color:var(--nx-ink-inv-muted);">Expanding institutional roadmap: Glucometers, Fetal Dopplers, Oxygen Concentrators, Suction Apparatus</li>
+          </ul>
+          <a href="/distributors/" class="btn-light" style="align-self:flex-start;">Partner &amp; Bulk Supply</a>
+        </div>
+      </div>
+    </div>
+  </section>`
+});
 
-  <section class="section">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-head-copy">
-          <p class="eyebrow">WHY PARTNER WITH NORIX</p>
-          <h2>Built for Long-Term Trade Relationships</h2>
+/* 7. DISTRIBUTORS */
+pages.push({
+  relPath: 'distributors/index.html',
+  title: 'NORIX Distributor & B2B Medical Supply Partnership',
+  description: 'Become an authorized NORIX medical device distributor or hospital procurement partner. Submit B2B bulk enquiries directly to NORIX Medical Technologies.',
+  activeNav: 'distributors',
+  bodyHtml: `
+  <section class="page-hero">
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Distributors</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> B2B &amp; Distribution</span>
+      <h1 class="h1" style="margin-top:10px;">Grow with NORIX<br />in your territory.</h1>
+      <p class="lead" style="margin-top:14px;">Partner directly with ${esc(siteConfig.organizationName)} for pharmacy chains, surgical stockists, regional medical distributors, and hospital procurement.</p>
+    </div>
+  </section>
+  <section class="section-platinum">
+    <div class="wrap">
+      <div class="grid-2" style="align-items:start;">
+        <div class="sq-card sq-card--dark">
+          <span class="eyebrow" style="color:#ff8b97;"><span class="o-dot" aria-hidden="true"></span> Partner Advantages</span>
+          <h2 class="h2" style="color:#fff;">Direct manufacturer support.</h2>
+          <ul class="clean-list">
+            <li style="color:var(--nx-ink-inv-muted);">Complete 4-SKU core diagnostic lineup ready for immediate dispatch</li>
+            <li style="color:var(--nx-ink-inv-muted);">Transparent warranty backing (3 years on BP monitors, 1 year on TNX/PNX)</li>
+            <li style="color:var(--nx-ink-inv-muted);">Clean studio product assets &amp; PDF catalogue for dealer sales teams</li>
+            <li style="color:var(--nx-ink-inv-muted);">Dedicated director-level B2B routing via ${esc(siteConfig.contact.b2bEmail)}</li>
+          </ul>
+          <a href="${siteConfig.cataloguePdfPath}" class="btn-light" download style="align-self:flex-start;">Download Product Catalogue (PDF)</a>
+        </div>
+
+        <div class="form-card">
+          <h2 class="h3" style="margin-bottom:6px;">Distributor &amp; Bulk Enquiry</h2>
+          <p style="font-size:14px;color:var(--nx-ink-muted);margin-bottom:20px;">Submit your territory and product interest below.</p>
+          <form data-norix-form="distributor" data-default-route="b2b" novalidate>
+            <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off" />
+            <input type="hidden" name="enquiryType" value="Distributor / B2B Partnership" />
+            <div class="form-grid">
+              <div class="form-field"><label for="d-name">Full Name *</label><input id="d-name" name="name" type="text" required /><span class="field-error"></span></div>
+              <div class="form-field"><label for="d-org">Company / Firm Name *</label><input id="d-org" name="organization" type="text" required /><span class="field-error"></span></div>
+              <div class="form-field"><label for="d-email">Business Email *</label><input id="d-email" name="email" type="email" required /><span class="field-error"></span></div>
+              <div class="form-field"><label for="d-phone">Phone / WhatsApp *</label><input id="d-phone" name="phone" type="tel" required /><span class="field-error"></span></div>
+              <div class="form-field form-field--full"><label for="d-city">City &amp; State *</label><input id="d-city" name="city" type="text" required placeholder="e.g. Surat, Gujarat" /><span class="field-error"></span></div>
+              <div class="form-field form-field--full"><label for="d-msg">Requirement &amp; Estimated Volume *</label><textarea id="d-msg" name="message" rows="4" required></textarea><span class="field-error"></span></div>
+            </div>
+            <p class="routing-note" data-routing-note></p>
+            <button type="submit" class="btn-primary" style="margin-top:14px;">Submit Distributor Enquiry</button>
+            <div class="form-status" data-form-status role="status" aria-live="polite"></div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>`
+});
+
+/* 8. RESOURCES */
+pages.push({
+  relPath: 'resources/index.html',
+  title: 'NORIX Resources — Product Catalogue & Measurement Guides',
+  description: 'Download the official NORIX Product Catalogue PDF and access practical measurement guidelines for blood pressure monitors, thermometers, and pulse oximeters.',
+  activeNav: 'resources',
+  bodyHtml: `
+  <section class="page-hero">
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Resources</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Documentation &amp; Guides</span>
+      <h1 class="h1" style="margin-top:10px;">Catalogues &amp;<br />measurement clarity.</h1>
+      <p class="lead" style="margin-top:14px;">Download the official NORIX catalogue and review best-practice measurement steps for accurate home and clinical readings.</p>
+    </div>
+  </section>
+  <section class="section-platinum">
+    <div class="wrap">
+      <div class="sq-card sq-card--dark" style="margin-bottom:28px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;">
+          <div>
+            <span class="eyebrow" style="color:#ff8b97;"><span class="o-dot" aria-hidden="true"></span> Official Brochure</span>
+            <h2 class="h2" style="color:#fff;margin-top:8px;">NORIX Product Catalogue (PDF)</h2>
+            <p style="color:var(--nx-ink-inv-muted);margin-top:8px;max-width:56ch;">Complete specifications, features, accessories, and warranty coverage for BNX-1151, BNX-1101, TNX-1201, and PNX-1301.</p>
+          </div>
+          <a href="${siteConfig.cataloguePdfPath}" class="btn-light" download>Download PDF Catalogue →</a>
         </div>
       </div>
       <div class="grid-3">
-        <div class="category-card">
-          <div>
-            <span class="mono" style="color:var(--crimson);font-size:12px;">01</span>
-            <h3 style="margin-top:10px;margin-bottom:10px;">High-Demand Core Categories</h3>
-            <p style="font-size:14px;">Start with everyday essentials—upper-arm digital BP monitors (BNX-1151, BNX-1101), flexible-tip thermometers (TNX-1201), and pulse oximeters (PNX-1301).</p>
-          </div>
+        <div class="sq-card sq-card--white">
+          <h3 class="h3">Blood Pressure Best Practices</h3>
+          <p style="font-size:14px;color:var(--nx-ink-muted);">Rest quietly for 5 minutes. Sit with back supported, feet flat, legs uncrossed, and cuff at heart level with the air tube centered on the inner arm.</p>
+          <a href="/products/bnx-1151/" class="text-link">View BNX-1151 Guide →</a>
         </div>
-        <div class="category-card">
-          <div>
-            <span class="mono" style="color:var(--crimson);font-size:12px;">02</span>
-            <h3 style="margin-top:10px;margin-bottom:10px;">Clear Documentation &amp; Transparency</h3>
-            <p style="font-size:14px;">Clean product catalogues, verified specifications, and honest communication that help your team sell confidently to pharmacies, clinics, and hospitals.</p>
-          </div>
+        <div class="sq-card sq-card--white">
+          <h3 class="h3">Digital Thermometer Care</h3>
+          <p style="font-size:14px;color:var(--nx-ink-muted);">Place the flexible tip gently under the tongue or arm, keep still until the audible completion beep (~20 sec), and clean with a 70% alcohol cloth.</p>
+          <a href="/products/tnx-1201/" class="text-link">View TNX-1201 Guide →</a>
         </div>
-        <div class="category-card">
-          <div>
-            <span class="mono" style="color:var(--crimson);font-size:12px;">03</span>
-            <h3 style="margin-top:10px;margin-bottom:10px;">Expanding Product Roadmap</h3>
-            <p style="font-size:14px;">Grow alongside NORIX as we evaluate future additions including glucometers, fetal Dopplers, oxygen concentrators, and suction apparatus.</p>
-          </div>
+        <div class="sq-card sq-card--white">
+          <h3 class="h3">Pulse Oximeter Accuracy</h3>
+          <p style="font-size:14px;color:var(--nx-ink-muted);">Keep the finger still inside the silicone chamber for ~8 seconds. Avoid direct bright sunlight on the sensor or dark nail polish during measurement.</p>
+          <a href="/products/pnx-1301/" class="text-link">View PNX-1301 Guide →</a>
         </div>
       </div>
     </div>
-  </section>
+  </section>`
+});
 
-  <section id="distributor-form" class="section section-surface">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <p class="eyebrow">DISTRIBUTOR APPLICATION</p>
-        <h2 style="margin-bottom:14px;">Start a Partnership Conversation</h2>
-        <p style="margin-bottom:20px;">Complete the enquiry form with your business details and territory. All distributor and dealer applications route directly to <strong>${escapeHtml(site.contact.b2bEmail)}</strong>.</p>
-        <div class="pillar-list" style="margin-bottom:24px;">
-          <div class="pillar-item">
-            <h3>Direct B2B Email</h3>
-            <p><a class="text-link" href="${b2bMailto('NORIX Distributor Partnership Enquiry')}">${escapeHtml(site.contact.b2bEmail)}</a></p>
-          </div>
-          <div class="pillar-item">
-            <h3>Phone &amp; WhatsApp</h3>
-            <p><a class="text-link" href="${telHref}">${escapeHtml(site.contact.telephone)}</a></p>
-          </div>
-        </div>
-      </div>
-      ${renderEnquiryForm({
-        id: 'form-distributor',
-        formName: 'distributor-partnership',
-        defaultType: 'Distributor / Dealer Partnership',
-        showTypeSelect: false,
-        submitLabel: 'Submit Distributor Enquiry'
-      })}
-    </div>
-  </section>
-`;
-
-const distributorStickyBar = `<div class="mobile-sticky-bar" aria-label="Quick distributor actions">
-  <a class="btn btn-primary" href="#distributor-form">Apply Now</a>
-  <a class="btn btn-secondary" href="${waLink('Hello NORIX Team, I am interested in a Distributor / Dealer Partnership.')}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-</div>`;
-
-await writePage('distributors/index.html', '/distributors/', renderLayout({
-  title: 'Distributor & Dealer Partnerships | NORIX India',
-  description: 'Partner with NORIX Medical Technologies Private Limited as a medical device distributor or dealer in India. Submit a B2B enquiry or download our catalogue.',
-  canonicalPath: '/distributors/',
-  activeNav: 'distributors',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/distributors/`, [['Home', `${baseUrl}/`], ['Distributor Partnerships', `${baseUrl}/distributors/`]])],
-  bodyContent: distributorsBody,
-  mobileStickyBar: distributorStickyBar
-}));
-
-/* ==========================================================================
-   8. RESOURCES & DOWNLOADS (/resources/)
-   ========================================================================== */
-const resourcesBody = `
-  <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Resources &amp; Downloads</span></nav>
-      <p class="eyebrow">RESOURCES &amp; DOCUMENTATION</p>
-      <h1>Product Brochures &amp; Downloads</h1>
-      <p class="lead">Access official NORIX product documentation for distributors, hospital procurement teams, and customers.</p>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div class="catalogue-strip" style="margin-bottom:24px;">
-        <div>
-          <span class="model-badge">PDF BROCHURE · CURRENT LINEUP</span>
-          <h2 style="font-size:1.5rem;margin-top:8px;margin-bottom:8px;">NORIX Official Product Catalogue</h2>
-          <p style="font-size:15px;max-width:60ch;">Complete overview of our 4 currently available devices: Digital Blood Pressure Monitors (BNX-1151, BNX-1101), Digital Thermometer Flexible Tip (TNX-1201), and Pulse Oximeter (PNX-1301).</p>
-        </div>
-        <div class="btn-group">
-          <a class="btn btn-primary" href="${escapeHtml(site.cataloguePdfPath)}" download>Download PDF</a>
-          <a class="btn btn-subtle" href="${escapeHtml(site.cataloguePdfPath)}" target="_blank" rel="noopener noreferrer">Open in Browser</a>
-        </div>
-      </div>
-
-      <div class="notice-box">
-        <strong>Looking for individual product manuals or institutional technical dossiers?</strong> Email <a class="text-link" href="${b2bMailto('Request for NORIX Product Documentation')}">${escapeHtml(site.contact.b2bEmail)}</a> for B2B/hospital requests or <a class="text-link" href="${generalMailto('Request for NORIX User Manual')}">${escapeHtml(site.contact.generalEmail)}</a> for customer support. Additional downloadable manuals will be published here as they are finalized.
-      </div>
-    </div>
-  </section>
-`;
-
-await writePage('resources/index.html', '/resources/', renderLayout({
-  title: 'Resources & Downloads | NORIX Medical Technologies',
-  description: 'Download the official NORIX Medical Technologies product catalogue PDF covering BNX-1151, BNX-1101, TNX-1201, and PNX-1301 medical monitoring devices.',
-  canonicalPath: '/resources/',
-  activeNav: 'resources',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/resources/`, [['Home', `${baseUrl}/`], ['Resources & Downloads', `${baseUrl}/resources/`]])],
-  bodyContent: resourcesBody
-}));
-
-/* ==========================================================================
-   9. CONTACT US (/contact/)
-   ========================================================================== */
-const contactBody = `
-  <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Contact Us</span></nav>
-      <p class="eyebrow">CONTACT NORIX</p>
-      <h1>Start a Conversation</h1>
-      <p class="lead">Reach the right NORIX team directly—whether you are enquiring about distributorship, hospital bulk supply, or an individual product.</p>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container grid-2" style="align-items:start;">
-      <div>
-        <div class="pillar-list" style="margin-bottom:28px;">
-          <div class="pillar-item">
-            <p class="eyebrow" style="margin-bottom:6px;">DISTRIBUTOR, DEALER &amp; HOSPITAL ENQUIRIES</p>
-            <p><a class="text-link" style="font-size:16px;" href="${b2bMailto('NORIX B2B / Institutional Enquiry')}">${escapeHtml(site.contact.b2bEmail)}</a></p>
-          </div>
-          <div class="pillar-item">
-            <p class="eyebrow" style="margin-bottom:6px;">GENERAL &amp; CUSTOMER PRODUCT ENQUIRIES</p>
-            <p><a class="text-link" style="font-size:16px;" href="${generalMailto('NORIX General Product Enquiry')}">${escapeHtml(site.contact.generalEmail)}</a></p>
-          </div>
-          <div class="pillar-item">
-            <p class="eyebrow" style="margin-bottom:6px;">PHONE &amp; WHATSAPP</p>
-            <p style="margin-bottom:10px;"><a class="text-link" style="font-size:16px;" href="${telHref}">${escapeHtml(site.contact.telephone)}</a></p>
-            <a class="btn btn-secondary btn-sm" href="${waLink('Hello NORIX Team, I would like to get in touch.')}" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
-          </div>
-          <div class="pillar-item">
-            <p class="eyebrow" style="margin-bottom:6px;">LOCATION</p>
-            <p style="font-size:15px;color:var(--ink-primary);">${escapeHtml(site.organizationName)}<br>${escapeHtml(site.contact.locationDisplay)}</p>
-          </div>
-        </div>
-      </div>
-
-      ${renderEnquiryForm({
-        id: 'form-contact',
-        formName: 'contact-enquiry',
-        defaultType: 'Distributor / Dealer Partnership',
-        showTypeSelect: true,
-        heading: 'Send an Enquiry',
-        subtext: 'Your message is automatically routed to the appropriate NORIX inbox based on your enquiry type.',
-        submitLabel: 'Submit Enquiry'
-      })}
-    </div>
-  </section>
-`;
-
-await writePage('contact/index.html', '/contact/', renderLayout({
-  title: 'Contact NORIX Medical Technologies | India',
-  description: 'Contact NORIX Medical Technologies Private Limited in Ahmedabad for distributor partnerships, hospital bulk quotes, and product enquiries via form or WhatsApp.',
-  canonicalPath: '/contact/',
+/* 9. CONTACT */
+pages.push({
+  relPath: 'contact/index.html',
+  title: 'Contact NORIX Medical Technologies — Ahmedabad, India',
+  description: 'Contact NORIX Medical Technologies Private Limited in South Bopal, Ahmedabad for B2B distributor inquiries, hospital procurement, and customer product support.',
   activeNav: 'contact',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/contact/`, [['Home', `${baseUrl}/`], ['Contact Us', `${baseUrl}/contact/`]])],
-  bodyContent: contactBody
-}));
-
-/* ==========================================================================
-   10. PRIVACY POLICY (/privacy-policy/)
-   ========================================================================== */
-const privacyBody = `
+  bodyHtml: `
   <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Privacy Policy</span></nav>
-      <p class="eyebrow">LEGAL</p>
-      <h1>Privacy Policy</h1>
-      <p class="lead">How ${escapeHtml(site.organizationName)} handles information submitted through norix.co.in.</p>
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Contact</span></nav>
+      <span class="eyebrow"><span class="o-dot" aria-hidden="true"></span> Contact NORIX</span>
+      <h1 class="h1" style="margin-top:10px;">Direct access.<br />Fast response.</h1>
+      <p class="lead" style="margin-top:14px;">Reach our Ahmedabad headquarters directly for distributor pricing, hospital procurement, or customer support.</p>
     </div>
   </section>
-
-  <section class="section">
-    <div class="container" style="max-width:780px;display:grid;gap:24px;">
-      <div class="notice-box">
-        <strong>Pre-Publication Legal Review Notice:</strong> This policy template reflects the website’s actual data handling (enquiry forms, email, and WhatsApp links with no third-party ad trackers). Please have it reviewed under applicable Indian data protection law (including the DPDP Act) before final commercial publication.
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">1. Information You Provide</h2>
-        <p>When you submit an enquiry form on norix.co.in, we collect only the details you voluntarily enter—such as your name, company or hospital name, city/state, email address, phone number, and enquiry message—solely to respond to your business or product request.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">2. How Information Is Used</h2>
-        <p>Distributor, dealer, hospital, and institutional enquiries are routed to ${escapeHtml(site.contact.b2bEmail)}. General customer and product enquiries are routed to ${escapeHtml(site.contact.generalEmail)}. We do not sell, rent, or trade your contact details to third parties.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">3. External Channels</h2>
-        <p>If you choose to contact us via WhatsApp or your own email client, those communications are also governed by the respective service provider’s privacy terms.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">4. Contact for Privacy Requests</h2>
-        <p>To request correction or deletion of enquiry records you submitted to NORIX, email <a class="text-link" href="${generalMailto('Privacy Request — norix.co.in')}">${escapeHtml(site.contact.generalEmail)}</a>.</p>
+  <section class="section-platinum">
+    <div class="wrap">
+      <div class="grid-2" style="align-items:start;">
+        <div class="sq-card sq-card--white">
+          <h2 class="h3">Headquarters &amp; Direct Lines</h2>
+          <p style="font-size:14.5px;color:var(--nx-ink-muted);">${esc(siteConfig.organizationName)}<br />${esc(siteConfig.contact.locationDisplay)}</p>
+          <ul class="clean-list">
+            <li><strong>Phone / WhatsApp:</strong> <a href="tel:+919723449306" class="text-link">${esc(siteConfig.contact.telephone)}</a></li>
+            <li><strong>B2B &amp; Distributors:</strong> <a href="mailto:${esc(siteConfig.contact.b2bEmail)}" class="text-link">${esc(siteConfig.contact.b2bEmail)}</a></li>
+            <li><strong>General &amp; Support:</strong> <a href="mailto:${esc(siteConfig.contact.generalEmail)}" class="text-link">${esc(siteConfig.contact.generalEmail)}</a></li>
+          </ul>
+        </div>
+        <div class="form-card">
+          <h2 class="h3" style="margin-bottom:16px;">Send a Message</h2>
+          <form data-norix-form="contact" novalidate>
+            <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off" />
+            <div class="form-grid">
+              <div class="form-field form-field--full">
+                <label for="c-type">Enquiry Type</label>
+                <select id="c-type" name="enquiryType">
+                  <option value="Distributor / Bulk Procurement">Distributor / Bulk Procurement (B2B)</option>
+                  <option value="Hospital / Clinic Supply">Hospital / Clinic Supply</option>
+                  <option value="General Product Support">General Product Support / Consumer Query</option>
+                </select>
+                <span class="routing-note" data-routing-note></span>
+              </div>
+              <div class="form-field"><label for="c-name">Full Name *</label><input id="c-name" name="name" type="text" required /><span class="field-error"></span></div>
+              <div class="form-field"><label for="c-phone">Phone *</label><input id="c-phone" name="phone" type="tel" required /><span class="field-error"></span></div>
+              <div class="form-field form-field--full"><label for="c-email">Email *</label><input id="c-email" name="email" type="email" required /><span class="field-error"></span></div>
+              <div class="form-field form-field--full"><label for="c-msg">Message *</label><textarea id="c-msg" name="message" rows="4" required></textarea><span class="field-error"></span></div>
+            </div>
+            <button type="submit" class="btn-primary" style="margin-top:16px;">Submit Enquiry</button>
+            <div class="form-status" data-form-status role="status" aria-live="polite"></div>
+          </form>
+        </div>
       </div>
     </div>
-  </section>
-`;
+  </section>`
+});
 
-await writePage('privacy-policy/index.html', '/privacy-policy/', renderLayout({
-  title: 'Privacy Policy | NORIX Medical Technologies',
-  description: 'Read how NORIX Medical Technologies Private Limited collects, routes, and safeguards enquiry information submitted through norix.co.in.',
-  canonicalPath: '/privacy-policy/',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/privacy-policy/`, [['Home', `${baseUrl}/`], ['Privacy Policy', `${baseUrl}/privacy-policy/`]])],
-  bodyContent: privacyBody
-}));
-
-/* ==========================================================================
-   11. TERMS & CONDITIONS (/terms/)
-   ========================================================================== */
-const termsBody = `
+/* 10. PRIVACY POLICY */
+pages.push({
+  relPath: 'privacy-policy/index.html',
+  title: 'Privacy Policy — NORIX Medical Technologies',
+  description: 'Read how NORIX Medical Technologies Private Limited handles website enquiry information, contact details, and privacy practices on norix.co.in.',
+  activeNav: '',
+  bodyHtml: `
   <section class="page-hero">
-    <div class="container">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Terms &amp; Conditions</span></nav>
-      <p class="eyebrow">LEGAL</p>
-      <h1>Terms &amp; Conditions</h1>
-      <p class="lead">Terms governing the use of norix.co.in and product information published by ${escapeHtml(site.organizationName)}.</p>
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Privacy Policy</span></nav>
+      <h1 class="h1">Privacy Policy</h1>
+      <p class="lead" style="margin-top:12px;">Effective 2026 · ${esc(siteConfig.organizationName)}</p>
     </div>
   </section>
+  <section class="section-light">
+    <div class="wrap" style="max-width:820px;display:flex;flex-direction:column;gap:20px;">
+      <p>NORIX Medical Technologies Private Limited collects only the information you voluntarily submit through our enquiry and distributor forms (such as your name, organization, phone number, email address, city, and message) solely to respond to your business or product support request.</p>
+      <p>We do not sell, rent, or trade your personal contact information to third parties. Enquiries are routed directly to our official company mailboxes (${esc(siteConfig.contact.b2bEmail)} and ${esc(siteConfig.contact.generalEmail)}).</p>
+      <p>For data access, correction, or deletion requests, contact us at <a href="mailto:${esc(siteConfig.contact.generalEmail)}" class="text-link">${esc(siteConfig.contact.generalEmail)}</a> or ${esc(siteConfig.contact.telephone)}.</p>
+    </div>
+  </section>`
+});
 
-  <section class="section">
-    <div class="container" style="max-width:780px;display:grid;gap:24px;">
-      <div class="notice-box">
-        <strong>Pre-Publication Legal Review Notice:</strong> Please have these standard website terms reviewed by your legal advisor before final commercial publication.
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">1. Informational Purpose &amp; Medical Notice</h2>
-        <p>Content on norix.co.in is provided for corporate, product-catalogue, and business-enquiry purposes. NORIX home and clinical monitoring devices are not a substitute for professional medical diagnosis, clinical advice, or treatment.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">2. Product Availability &amp; Upcoming Pipeline</h2>
-        <p>Devices listed under "Upcoming Products" are under evaluation for future expansion and are not currently offered for sale. Specifications and availability of current models are subject to official confirmation at the time of quotation or purchase.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">3. Warranty Terms</h2>
-        <p>Any warranty stated for a NORIX model applies subject to the official warranty terms and conditions included in the product packaging and invoice.</p>
-      </div>
-      <div>
-        <h2 style="font-size:1.35rem;margin-bottom:10px;">4. Intellectual Property</h2>
-        <p>The NORIX name, logo, product photographs, and catalogue materials on this website belong to ${escapeHtml(site.organizationName)} and may not be altered or reproduced without written permission.</p>
-      </div>
+/* 11. TERMS OF USE */
+pages.push({
+  relPath: 'terms/index.html',
+  title: 'Terms of Use — NORIX Medical Technologies',
+  description: 'Review the website terms of use, medical information disclaimer, and warranty reference notices for NORIX Medical Technologies Private Limited.',
+  activeNav: '',
+  bodyHtml: `
+  <section class="page-hero">
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span>Terms of Use</span></nav>
+      <h1 class="h1">Terms of Use</h1>
+      <p class="lead" style="margin-top:12px;">Effective 2026 · ${esc(siteConfig.organizationName)}</p>
     </div>
   </section>
-`;
+  <section class="section-light">
+    <div class="wrap" style="max-width:820px;display:flex;flex-direction:column;gap:20px;">
+      <p>All product specifications, usage guidance, and informational materials on norix.co.in are provided for general reference and product evaluation. NORIX diagnostic devices are intended for monitoring purposes and are not a substitute for professional medical diagnosis or treatment.</p>
+      <p>Product warranties apply strictly as stated on the official warranty card accompanying each device (T&amp;C apply). All NORIX trademarks, logos, and product documentation remain the property of ${esc(siteConfig.organizationName)}.</p>
+      <p>Questions regarding these terms may be directed to <a href="mailto:${esc(siteConfig.contact.b2bEmail)}" class="text-link">${esc(siteConfig.contact.b2bEmail)}</a>.</p>
+    </div>
+  </section>`
+});
 
-await writePage('terms/index.html', '/terms/', renderLayout({
-  title: 'Terms & Conditions | NORIX Medical Technologies',
-  description: 'Review the website terms, medical information notice, product availability policy, and intellectual property terms for NORIX Medical Technologies.',
-  canonicalPath: '/terms/',
-  jsonLdGraph: [breadcrumbSchema(`${baseUrl}/terms/`, [['Home', `${baseUrl}/`], ['Terms & Conditions', `${baseUrl}/terms/`]])],
-  bodyContent: termsBody
-}));
-
-/* ==========================================================================
-   12. SITEMAP.XML, ROBOTS.TXT, LLMS.TXT
-   ========================================================================== */
-const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${generatedUrls.map((u) => `  <url><loc>${escapeHtml(u)}</loc></url>`).join('\n')}\n</urlset>\n`;
-await writeFile(path.join(root, 'sitemap.xml'), sitemap, 'utf8');
-
-const robots = site.stagingMode
-  ? `User-agent: *\nDisallow: /\n`
-  : `User-agent: *\nAllow: /\n\nSitemap: ${baseUrl}/sitemap.xml\n`;
-await writeFile(path.join(root, 'robots.txt'), robots, 'utf8');
-
-if (site.stagingMode) {
-  await writeFile(path.join(root, '_headers'), `/*\n  X-Robots-Tag: noindex, nofollow\n`, 'utf8');
+/* WRITE ALL 16 PAGES */
+for (const page of pages) {
+  const fullPath = path.join(root, page.relPath);
+  await mkdir(path.dirname(fullPath), { recursive: true });
+  await writeFile(fullPath, renderPage(page), 'utf8');
 }
 
-const llms = `# NORIX Medical Technologies\n\n> Official corporate website and product catalogue for ${site.organizationName} (${site.contact.locationDisplay}).\n\n## Key Pages\n\n${generatedUrls.map((u) => `- ${u}`).join('\n')}\n\n## Current Available Products\n\n${products.map((p) => `- **${p.model} — ${p.name}** (${baseUrl}/products/${p.id}/): ${p.description}`).join('\n')}\n\n## Upcoming Pipeline (Not Yet Available)\n\n${upcomingProducts.map((u) => `- ${u.name} (${u.category})`).join('\n')}\n\n## Contact\n\n- Distributor, Dealer & Institutional Enquiries: ${site.contact.b2bEmail}\n- General & Customer Product Enquiries: ${site.contact.generalEmail}\n- Phone & WhatsApp: ${site.contact.telephone}\n- Location: ${site.contact.locationDisplay}\n`;
-await writeFile(path.join(root, 'llms.txt'), llms, 'utf8');
+/* SITEMAP, ROBOTS, LLMS */
+const expectedUrls = [
+  `${BASE}/`,
+  `${BASE}/about/`,
+  `${BASE}/products/`,
+  ...categories.map((c) => `${BASE}/products/${c.slug}/`),
+  ...products.map((p) => `${BASE}/products/${p.id}/`),
+  `${BASE}/solutions/`,
+  `${BASE}/distributors/`,
+  `${BASE}/resources/`,
+  `${BASE}/contact/`,
+  `${BASE}/privacy-policy/`,
+  `${BASE}/terms/`
+];
 
-console.log(`Generated ${generatedUrls.length} static HTML pages, sitemap.xml, robots.txt, and llms.txt.`);
+const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${expectedUrls.map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}
+</urlset>
+`;
+await writeFile(path.join(root, 'sitemap.xml'), sitemapXml, 'utf8');
+
+const robotsTxt = siteConfig.stagingMode
+  ? 'User-agent: *\nDisallow: /\n'
+  : `User-agent: *\nAllow: /\n\nSitemap: ${BASE}/sitemap.xml\n`;
+await writeFile(path.join(root, 'robots.txt'), robotsTxt, 'utf8');
+
+const llmsTxt = `# ${siteConfig.organizationName} (${siteConfig.brandName})
+> ${siteConfig.tagline}
+
+Headquarters: ${siteConfig.contact.locationDisplay}
+Phone: ${siteConfig.contact.telephone}
+B2B Email: ${siteConfig.contact.b2bEmail}
+Support Email: ${siteConfig.contact.generalEmail}
+
+## Pages
+${expectedUrls.map((u) => `- ${u}`).join('\n')}
+`;
+await writeFile(path.join(root, 'llms.txt'), llmsTxt, 'utf8');
+
+console.log(`Generated ${pages.length} THE APERTURE pages + sitemap.xml, robots.txt, llms.txt.`);

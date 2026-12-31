@@ -1,9 +1,12 @@
-# NORIX Medical Technologies
+# NORIX Medical Technologies Private Limited (NORIX)
+> Precision You Can Trust.
 
-> Official corporate website and product catalogue for NORIX Medical Technologies Private Limited (302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058).
+Headquarters: 302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058
+Phone: +91 97234 49306
+B2B Email: DIRECTOR@NORIX.CO.IN
+Support Email: norixdevices@gmail.com
 
-## Key Pages
-
+## Pages
 - https://norix.co.in/
 - https://norix.co.in/about/
 - https://norix.co.in/products/
@@ -20,24 +23,3 @@
 - https://norix.co.in/contact/
 - https://norix.co.in/privacy-policy/
 - https://norix.co.in/terms/
-
-## Current Available Products
-
-- **BNX-1151 — Digital Blood Pressure Monitor** (https://norix.co.in/products/bnx-1151/): A rechargeable upper-arm blood pressure monitor with AFib detection, MAP display, memory recall, and a large three-colour backlit acrylic LCD screen.
-- **BNX-1101 — Digital Blood Pressure Monitor** (https://norix.co.in/products/bnx-1101/): An automatic upper-arm monitor with oscillometric measurement, a backlit LCD display, 2 × 99 memory recall, and arrhythmia detection.
-- **TNX-1201 — Digital Thermometer (Flexible Tip)** (https://norix.co.in/products/tnx-1201/): A flexible-tip digital thermometer featuring an acrylic-panel LCD display, last-reading recall, audible alert, and Celsius / Fahrenheit toggle.
-- **PNX-1301 — Pulse Oximeter** (https://norix.co.in/products/pnx-1301/): A compact fingertip pulse oximeter measuring blood oxygen saturation (SpO₂) and pulse rate in 8 seconds, with rotating HD OLED display and automatic shutdown.
-
-## Upcoming Pipeline (Not Yet Available)
-
-- Glucometers (Blood Glucose Monitoring)
-- Fetal Dopplers (Maternal & Prenatal Monitoring)
-- Oxygen Concentrators (Respiratory Care)
-- Suction Apparatus (Hospital & Clinical Equipment)
-
-## Contact
-
-- Distributor, Dealer & Institutional Enquiries: DIRECTOR@NORIX.CO.IN
-- General & Customer Product Enquiries: norixdevices@gmail.com
-- Phone & WhatsApp: +91 97234 49306
-- Location: 302, 3rd Floor, Gala Hub Anex, Gala Gymkhana Road, South Bopal, Ahmedabad, Gujarat 380058

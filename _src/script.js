@@ -1,9 +1,8 @@
 /* ==========================================================================
-   NORIX Medical Technologies — Core Site Interactivity
-   Mobile drawer, dropdowns, product search/filter, routed enquiry forms.
+   NORIX — THE APERTURE Runtime Script
+   Orbital Half-O Showcase · All-Product O-Ring Inspector · Live Form Routing
    ========================================================================== */
-
-(function () {
+(() => {
   'use strict';
 
   const CONFIG = window.NORIX_CONFIG || {
@@ -13,217 +12,397 @@
     formEndpoint: ''
   };
 
-  /* 1. Dynamic Year */
-  const yearEl = document.getElementById('currentYear');
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
-  /* 2. Mobile Navigation Drawer */
-  const menuBtn = document.querySelector('.menu-toggle');
-  const drawer = document.getElementById('mobile-drawer');
-  const backdrop = document.getElementById('mobile-backdrop');
-  const closeBtn = document.querySelector('.mobile-close');
-
-  function setDrawerOpen(open) {
-    if (!drawer || !backdrop || !menuBtn) return;
-    drawer.classList.toggle('is-open', open);
-    backdrop.classList.toggle('is-open', open);
-    drawer.setAttribute('aria-hidden', String(!open));
-    menuBtn.setAttribute('aria-expanded', String(open));
-    document.body.style.overflow = open ? 'hidden' : '';
-    if (open && closeBtn) closeBtn.focus();
-    if (!open) menuBtn.focus();
-  }
-
-  if (menuBtn && drawer && backdrop) {
-    menuBtn.addEventListener('click', () => setDrawerOpen(true));
-    if (closeBtn) closeBtn.addEventListener('click', () => setDrawerOpen(false));
-    backdrop.addEventListener('click', () => setDrawerOpen(false));
-    drawer.addEventListener('click', (e) => {
-      if (e.target instanceof HTMLAnchorElement) setDrawerOpen(false);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && drawer.classList.contains('is-open')) {
-        setDrawerOpen(false);
+  /* 1. Session-Aware Crimson O Aperture Intro (runs once per session on homepage) */
+  const intro = document.querySelector('.aperture-intro');
+  if (intro) {
+    try {
+      if (sessionStorage.getItem('norix_aperture_seen')) {
+        intro.classList.add('is-skipped');
+      } else {
+        sessionStorage.setItem('norix_aperture_seen', '1');
       }
-    });
+    } catch (_) {}
   }
 
-  /* 3. Desktop Dropdown Toggle */
-  document.querySelectorAll('.nav-dropdown-trigger').forEach((trigger) => {
-    const parent = trigger.closest('.nav-dropdown');
-    if (!parent) return;
-    trigger.addEventListener('click', () => {
-      const open = parent.classList.toggle('is-open');
-      trigger.setAttribute('aria-expanded', String(open));
+  /* 2. Visual Product Dock & Mobile Drawer */
+  const dock = document.getElementById('productDock');
+  const dockTrigger = document.getElementById('dockTrigger');
+  if (dock && dockTrigger) {
+    dockTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = dock.classList.toggle('is-open');
+      dockTrigger.setAttribute('aria-expanded', String(open));
     });
     document.addEventListener('click', (e) => {
-      if (!parent.contains(e.target)) {
-        parent.classList.remove('is-open');
-        trigger.setAttribute('aria-expanded', 'false');
+      if (!dock.contains(e.target) && e.target !== dockTrigger) {
+        dock.classList.remove('is-open');
+        dockTrigger.setAttribute('aria-expanded', 'false');
       }
     });
+  }
+
+  const mobileToggle = document.getElementById('mobileMenuToggle');
+  const mobileDrawer = document.getElementById('mobileDrawer');
+  const mobileBackdrop = document.getElementById('mobileBackdrop');
+  const mobileClose = document.getElementById('mobileDrawerClose');
+
+  function closeMobile() {
+    if (!mobileDrawer) return;
+    mobileDrawer.classList.remove('is-open');
+    if (mobileBackdrop) mobileBackdrop.classList.remove('is-open');
+    if (mobileToggle) mobileToggle.setAttribute('aria-expanded', 'false');
+    document.body.style.overflow = '';
+  }
+  if (mobileToggle && mobileDrawer) {
+    mobileToggle.addEventListener('click', () => {
+      mobileDrawer.classList.add('is-open');
+      if (mobileBackdrop) mobileBackdrop.classList.add('is-open');
+      mobileToggle.setAttribute('aria-expanded', 'true');
+      document.body.style.overflow = 'hidden';
+    });
+    if (mobileClose) mobileClose.addEventListener('click', closeMobile);
+    if (mobileBackdrop) mobileBackdrop.addEventListener('click', closeMobile);
+    mobileDrawer.querySelectorAll('a').forEach((a) => a.addEventListener('click', closeMobile));
+  }
+
+  /* 3. Slide-Over Drawers (Quick Quote & Full Technical Specs) */
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+  window.norixOpenDrawer = function (id) {
+    window.norixCloseDrawers();
+    const el = document.getElementById(id);
+    if (el) el.classList.add('is-open');
+    if (drawerBackdrop) drawerBackdrop.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  };
+  window.norixCloseDrawers = function () {
+    document.querySelectorAll('.drawer').forEach((d) => d.classList.remove('is-open'));
+    if (drawerBackdrop) drawerBackdrop.classList.remove('is-open');
+    document.body.style.overflow = '';
+  };
+  if (drawerBackdrop) drawerBackdrop.addEventListener('click', window.norixCloseDrawers);
+  document.querySelectorAll('[data-open-drawer]').forEach((btn) => {
+    btn.addEventListener('click', () => window.norixOpenDrawer(btn.getAttribute('data-open-drawer')));
+  });
+  document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
+    btn.addEventListener('click', window.norixCloseDrawers);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeMobile();
+      window.norixCloseDrawers();
+      if (dock) dock.classList.remove('is-open');
+    }
   });
 
-  /* 4. Product Catalogue Search & Category Filter */
-  const searchInput = document.getElementById('catalogueSearch');
-  const filterTabs = [...document.querySelectorAll('[data-filter-category]')];
-  const productCards = [...document.querySelectorAll('[data-product-card]')];
-  const emptyState = document.getElementById('catalogueEmpty');
-  const resultCount = document.getElementById('catalogueCount');
-  const resetFilterBtn = document.getElementById('resetCatalogueFilter');
+  /* 4. Scroll Progress O-Ring & Adaptive Nav Pill */
+  const navPill = document.getElementById('navPill');
+  const scrollFill = document.getElementById('scrollFill');
+  const scrollTopBtn = document.getElementById('scrollTopBtn');
+  const darkChapters = [...document.querySelectorAll('[data-dark-section="true"]')];
 
-  if (productCards.length && (searchInput || filterTabs.length)) {
+  function onScroll() {
+    if (scrollFill) {
+      const maxS = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = maxS > 0 ? Math.min(1, Math.max(0, window.scrollY / maxS)) : 0;
+      scrollFill.style.strokeDashoffset = String(88 - 88 * pct);
+    }
+    if (navPill && darkChapters.length) {
+      const overDark = darkChapters.some((sec) => {
+        const r = sec.getBoundingClientRect();
+        return r.top <= 70 && r.bottom >= 70;
+      });
+      navPill.classList.toggle('is-dark', overDark);
+    }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  if (scrollTopBtn) {
+    scrollTopBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+
+  /* 5. Scroll Reveal */
+  const revealNodes = document.querySelectorAll('[data-reveal]');
+  if (revealNodes.length && 'IntersectionObserver' in window) {
+    document.documentElement.classList.add('motion-ready');
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1 });
+    revealNodes.forEach((n) => io.observe(n));
+  }
+
+  /* 6. Rotating Half-O Orbital Showcase (Homepage) */
+  const orbitalRoot = document.getElementById('norixOrbital');
+  const PRODUCTS = (window.NORIX_PRODUCTS && window.NORIX_PRODUCTS.products) || [];
+  if (orbitalRoot && PRODUCTS.length) {
+    let activeIdx = 0;
+    let arcRotation = 0;
+    let autoPlay = true;
+    let orbitTimer = null;
+
+    const podsWrap = document.getElementById('orbitPods');
+    const halfOArc = document.getElementById('halfOArc');
+    const stage = document.getElementById('inspectorStage');
+    const canvas = document.getElementById('deviceCanvas');
+    const activeImg = document.getElementById('activeDeviceImg');
+    const pinsLayer = document.getElementById('pinsLayer');
+    const tabsWrap = document.getElementById('hotspotTabs');
+    const metricsWrap = document.getElementById('miniMetrics');
+    const detailLink = document.getElementById('activeDetailLink');
+
+    PRODUCTS.forEach((p, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'orbit-pod';
+      btn.type = 'button';
+      btn.innerHTML = `<img src="/${p.imageWebp}" alt="${p.model}" width="120" height="120" /><span class="pod-code">${p.model}</span><span class="pod-label">${p.shortName}</span>`;
+      btn.addEventListener('click', () => {
+        setAutoPlay(false);
+        selectDevice(idx);
+      });
+      podsWrap.appendChild(btn);
+    });
+
+    function layoutOrbitPods() {
+      const pods = podsWrap.querySelectorAll('.orbit-pod');
+      const isMobile = window.innerWidth <= 680;
+      const rx = isMobile ? Math.min(window.innerWidth * 0.4, 152) : 290;
+      const ry = isMobile ? 54 : 88;
+      pods.forEach((pod, idx) => {
+        let rel = (idx - activeIdx + PRODUCTS.length) % PRODUCTS.length;
+        if (rel === 3) rel = -1;
+        const angleMap = { '-1': -44, '0': 0, '1': 44, '2': 82 };
+        const rad = ((angleMap[String(rel)] || 0) * Math.PI) / 180;
+        const x = Math.sin(rad) * rx;
+        const y = (1 - Math.cos(rad)) * ry - (isMobile ? 16 : 26);
+        const scale = rel === 0 ? 1.06 : Math.abs(rel) === 1 ? 0.88 : 0.72;
+        const opacity = rel === 0 ? 1 : Math.abs(rel) === 1 ? 0.82 : 0.45;
+        pod.style.transform = `translate(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px)) scale(${scale})`;
+        pod.style.opacity = String(opacity);
+        pod.classList.toggle('is-active', rel === 0);
+      });
+      if (halfOArc) halfOArc.style.transform = `rotate(${arcRotation}deg)`;
+    }
+
+    function renderHotspot(p, spotIdx) {
+      const s = p.hotspots[spotIdx];
+      if (!s) return;
+      pinsLayer.querySelectorAll('.o-pin').forEach((el, i) => el.classList.toggle('is-active', i === spotIdx));
+      tabsWrap.querySelectorAll('.htab').forEach((el, i) => el.classList.toggle('is-active', i === spotIdx));
+      document.getElementById('spotTitle').textContent = s.title;
+      document.getElementById('spotDesc').textContent = s.desc;
+    }
+
+    function selectDevice(idx) {
+      const dir = idx >= activeIdx ? 1 : -1;
+      arcRotation += dir * 22;
+      activeIdx = (idx + PRODUCTS.length) % PRODUCTS.length;
+      const p = PRODUCTS[activeIdx];
+      layoutOrbitPods();
+      canvas.classList.add('is-switching');
+      if (stage) {
+        stage.style.background = `radial-gradient(circle at 50% 48%, ${p.aura}, rgba(18, 21, 27, 0.94) 64%), var(--nx-obsidian-card)`;
+      }
+      setTimeout(() => {
+        activeImg.src = '/' + p.imageWebp;
+        activeImg.alt = p.imageAlt;
+        document.getElementById('activeModel').textContent = p.model;
+        document.getElementById('activeWarranty').textContent = p.warranty;
+        document.getElementById('activeName').textContent = p.name;
+        document.getElementById('activeTagline').textContent = p.tagline;
+        if (detailLink) detailLink.href = `/products/${p.id}/`;
+
+        pinsLayer.innerHTML = '';
+        tabsWrap.innerHTML = '';
+        (p.hotspots || []).forEach((h, i) => {
+          const pin = document.createElement('button');
+          pin.type = 'button';
+          pin.className = 'o-pin' + (i === 0 ? ' is-active' : '');
+          pin.style.left = h.x + '%';
+          pin.style.top = h.y + '%';
+          pin.setAttribute('aria-label', h.title);
+          pin.addEventListener('click', () => { setAutoPlay(false); renderHotspot(p, i); });
+          pinsLayer.appendChild(pin);
+
+          const tab = document.createElement('button');
+          tab.type = 'button';
+          tab.className = 'htab' + (i === 0 ? ' is-active' : '');
+          tab.textContent = h.label;
+          tab.addEventListener('click', () => { setAutoPlay(false); renderHotspot(p, i); });
+          tabsWrap.appendChild(tab);
+        });
+        renderHotspot(p, 0);
+
+        if (metricsWrap && p.heroSpecs) {
+          metricsWrap.innerHTML = p.heroSpecs.map(([v, l]) =>
+            `<div class="mm-card"><div class="mm-val">${v}</div><div class="mm-lbl">${l}</div></div>`
+          ).join('');
+        }
+        canvas.classList.remove('is-switching');
+      }, 200);
+    }
+
+    function setAutoPlay(state) {
+      autoPlay = state;
+      const btn = document.getElementById('autoBtn');
+      const txt = document.getElementById('autoText');
+      if (btn) btn.classList.toggle('is-playing', autoPlay);
+      if (txt) txt.textContent = autoPlay ? 'Auto-Orbit ON' : 'Auto-Orbit PAUSED';
+      clearInterval(orbitTimer);
+      if (autoPlay && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        orbitTimer = setInterval(() => selectDevice(activeIdx + 1), 4600);
+      }
+    }
+
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const autoBtn = document.getElementById('autoBtn');
+    if (prevBtn) prevBtn.addEventListener('click', () => { setAutoPlay(false); selectDevice(activeIdx - 1); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { setAutoPlay(false); selectDevice(activeIdx + 1); });
+    if (autoBtn) autoBtn.addEventListener('click', () => setAutoPlay(!autoPlay));
+    window.addEventListener('resize', layoutOrbitPods);
+
+    const specBtn = document.getElementById('openActiveSpecBtn');
+    if (specBtn) {
+      specBtn.addEventListener('click', () => {
+        const p = PRODUCTS[activeIdx];
+        const titleEl = document.getElementById('specDrawerTitle');
+        const listEl = document.getElementById('specDrawerList');
+        if (titleEl) titleEl.textContent = `${p.model} — ${p.name}`;
+        if (listEl) {
+          listEl.innerHTML = p.specifications.map(([k, v]) =>
+            `<div class="spec-item" style="background:var(--nx-platinum);border-radius:14px;padding:12px 15px;margin-bottom:8px;"><div class="mono" style="font-size:11px;text-transform:uppercase;color:var(--nx-ink-muted);">${k}</div><div style="font-size:14px;font-weight:600;margin-top:3px;">${v}</div></div>`
+          ).join('');
+        }
+        window.norixOpenDrawer('specDrawer');
+      });
+    }
+
+    selectDevice(0);
+    setAutoPlay(true);
+  }
+
+  /* 7. Single-Product O-Ring Hotspot Inspector (Product Detail Pages) */
+  const singleInspector = document.querySelector('[data-product-inspector]');
+  if (singleInspector) {
+    const pid = singleInspector.getAttribute('data-product-inspector');
+    const prod = PRODUCTS.find((p) => p.id === pid);
+    if (prod && prod.hotspots && prod.hotspots.length) {
+      const pins = singleInspector.querySelectorAll('.o-pin');
+      const tabs = singleInspector.querySelectorAll('.htab');
+      const tEl = singleInspector.querySelector('[data-spot-title]');
+      const dEl = singleInspector.querySelector('[data-spot-desc]');
+      function activate(i) {
+        const s = prod.hotspots[i];
+        if (!s) return;
+        pins.forEach((el, idx) => el.classList.toggle('is-active', idx === i));
+        tabs.forEach((el, idx) => el.classList.toggle('is-active', idx === i));
+        if (tEl) tEl.textContent = s.title;
+        if (dEl) dEl.textContent = s.desc;
+      }
+      pins.forEach((el, i) => el.addEventListener('click', () => activate(i)));
+      tabs.forEach((el, i) => el.addEventListener('click', () => activate(i)));
+    }
+  }
+
+  /* 8. BP Comparison Diff Toggle */
+  const diffToggle = document.getElementById('diffToggle');
+  if (diffToggle) {
+    diffToggle.addEventListener('change', () => {
+      document.querySelectorAll('[data-diff="1"]').forEach((row) => {
+        row.classList.toggle('is-diff', diffToggle.checked);
+      });
+    });
+  }
+
+  /* 9. Catalogue Filter & Search (/products/) */
+  const catalogueGrid = document.querySelector('[data-catalogue-grid]');
+  if (catalogueGrid) {
+    const cards = [...catalogueGrid.querySelectorAll('[data-product-card]')];
+    const filterButtons = [...document.querySelectorAll('[data-filter-category]')];
+    const searchInput = document.querySelector('[data-catalogue-search]');
+    const emptyBox = document.querySelector('[data-catalogue-empty]');
     let activeCategory = 'all';
 
     function applyFilter() {
-      const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
-      let visible = 0;
-
-      productCards.forEach((card) => {
+      const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+      let shown = 0;
+      cards.forEach((card) => {
         const cat = card.getAttribute('data-category') || '';
-        const haystack = (card.getAttribute('data-search') || '').toLowerCase();
-        const catMatch = activeCategory === 'all' || cat === activeCategory;
-        const queryMatch = !query || haystack.includes(query);
-        const show = catMatch && queryMatch;
-        card.hidden = !show;
-        if (show) visible += 1;
+        const text = (card.getAttribute('data-search-text') || '').toLowerCase();
+        const match = (activeCategory === 'all' || cat === activeCategory) && (!q || text.includes(q));
+        card.hidden = !match;
+        if (match) shown += 1;
       });
-
-      if (resultCount) {
-        resultCount.textContent = `Showing ${visible} of ${productCards.length} available models`;
-      }
-      if (emptyState) {
-        emptyState.hidden = visible > 0;
-      }
+      if (emptyBox) emptyBox.hidden = shown > 0;
     }
 
-    filterTabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        activeCategory = tab.getAttribute('data-filter-category') || 'all';
-        filterTabs.forEach((t) => {
-          const isActive = t === tab;
-          t.classList.toggle('is-active', isActive);
-          t.setAttribute('aria-pressed', String(isActive));
-        });
+    filterButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeCategory = btn.getAttribute('data-filter-category') || 'all';
+        filterButtons.forEach((b) => b.classList.toggle('is-active', b === btn));
         applyFilter();
       });
     });
-
-    if (searchInput) {
-      searchInput.addEventListener('input', applyFilter);
-    }
-    if (resetFilterBtn) {
-      resetFilterBtn.addEventListener('click', () => {
-        activeCategory = 'all';
-        if (searchInput) searchInput.value = '';
-        filterTabs.forEach((t) => {
-          const isAll = t.getAttribute('data-filter-category') === 'all';
-          t.classList.toggle('is-active', isAll);
-          t.setAttribute('aria-pressed', String(isAll));
-        });
-        applyFilter();
-      });
-    }
+    if (searchInput) searchInput.addEventListener('input', applyFilter);
   }
 
-  /* 5. Routed Enquiry Forms (B2B -> DIRECTOR@NORIX.CO.IN | General -> norixdevices@gmail.com) */
-  function resolveRecipient(inquiryType) {
-    const b2bTypes = ['distributor', 'dealer', 'hospital', 'institutional', 'bulk'];
-    const normalized = String(inquiryType || '').toLowerCase();
-    return b2bTypes.some((k) => normalized.includes(k)) ? CONFIG.b2bEmail : CONFIG.generalEmail;
-  }
-
-  function validateField(input) {
-    const wrapper = input.closest('.form-field');
-    const errorEl = wrapper ? wrapper.querySelector('.field-error') : null;
-    const val = input.value.trim();
-    let msg = '';
-
-    if (input.required && !val) {
-      msg = 'This field is required.';
-    } else if (input.type === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
-      msg = 'Please enter a valid email address.';
-    } else if (input.type === 'tel' && val && val.replace(/\D/g, '').length < 10) {
-      msg = 'Please enter a valid phone number (at least 10 digits).';
-    }
-
-    if (wrapper) wrapper.classList.toggle('has-error', Boolean(msg));
-    if (errorEl) errorEl.textContent = msg;
-    return !msg;
-  }
-
+  /* 10. Routed Enquiry Forms (Live Google Apps Script + Mailto / WhatsApp Fallback) */
   document.querySelectorAll('form[data-norix-form]').forEach((form) => {
-    const statusBox = form.querySelector('.form-status');
-    const typeSelect = form.querySelector('[name="inquiryType"]');
-    const routingNote = form.querySelector('[data-routing-note]');
     const submitBtn = form.querySelector('button[type="submit"]');
+    const statusBox = form.querySelector('[data-form-status]');
+    const typeSelect = form.querySelector('select[name="enquiryType"]');
+    const routingNote = form.querySelector('[data-routing-note]');
 
-    function updateRoutingNote() {
-      const typeVal = typeSelect ? typeSelect.value : form.getAttribute('data-default-type') || 'general';
-      const targetEmail = resolveRecipient(typeVal);
-      if (routingNote) {
-        routingNote.textContent = `Enquiry routing: ${targetEmail}`;
-      }
-      return { typeVal, targetEmail };
+    function getTargetEmail() {
+      const val = typeSelect ? typeSelect.value : (form.getAttribute('data-default-route') || 'b2b');
+      return /general|support|consumer|warranty/i.test(val) ? CONFIG.generalEmail : CONFIG.b2bEmail;
     }
-
-    updateRoutingNote();
+    function updateRoutingNote() {
+      if (routingNote) routingNote.textContent = `Routed directly to: ${getTargetEmail()}`;
+    }
     if (typeSelect) typeSelect.addEventListener('change', updateRoutingNote);
-
-    form.querySelectorAll('input, select, textarea').forEach((field) => {
-      field.addEventListener('blur', () => validateField(field));
-    });
+    updateRoutingNote();
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-
-      // Honeypot spam check
-      const honeypot = form.querySelector('[name="website_url"]');
-      if (honeypot && honeypot.value.trim() !== '') return;
-
-      const fields = [...form.querySelectorAll('input:not([type="hidden"]):not(.honeypot), select, textarea')];
       let valid = true;
-      fields.forEach((f) => {
-        if (!validateField(f)) valid = false;
+      form.querySelectorAll('[required]').forEach((input) => {
+        const field = input.closest('.form-field');
+        const err = field ? field.querySelector('.field-error') : null;
+        const ok = Boolean(input.value.trim()) && (input.type !== 'email' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.value.trim()));
+        if (field) field.classList.toggle('has-error', !ok);
+        if (err) err.textContent = ok ? '' : 'Please complete this field.';
+        if (!ok) valid = false;
       });
-      if (!valid) {
-        const firstInvalid = form.querySelector('.has-error input, .has-error select, .has-error textarea');
-        if (firstInvalid) firstInvalid.focus();
-        return;
-      }
+      if (!valid) return;
 
-      const { typeVal, targetEmail } = updateRoutingNote();
+      const hp = form.querySelector('input[name="website"]');
+      if (hp && hp.value.trim()) return;
+
       const fd = new FormData(form);
+      const targetEmail = getTargetEmail();
       const payload = {
         formName: form.getAttribute('data-norix-form') || 'enquiry',
-        inquiryType: typeVal,
-        routedTo: targetEmail,
-        name: String(fd.get('name') || '').trim(),
-        company: String(fd.get('company') || '').trim(),
-        city: String(fd.get('city') || '').trim(),
-        email: String(fd.get('email') || '').trim(),
-        phone: String(fd.get('phone') || '').trim(),
-        product: String(fd.get('product') || '').trim(),
-        message: String(fd.get('message') || '').trim(),
+        routeTo: targetEmail,
+        enquiryType: String(fd.get('enquiryType') || 'B2B / Distributor'),
+        name: String(fd.get('name') || ''),
+        organization: String(fd.get('organization') || ''),
+        email: String(fd.get('email') || ''),
+        phone: String(fd.get('phone') || ''),
+        city: String(fd.get('city') || ''),
+        product: String(fd.get('product') || ''),
+        message: String(fd.get('message') || ''),
         pageUrl: window.location.href,
         submittedAt: new Date().toISOString()
       };
 
-      const summaryText = [
-        `Enquiry Type: ${payload.inquiryType}`,
-        `Name: ${payload.name}`,
-        payload.company ? `Organization: ${payload.company}` : '',
-        payload.city ? `City / State: ${payload.city}` : '',
-        `Email: ${payload.email}`,
-        `Phone: ${payload.phone}`,
-        payload.product ? `Product / Interest: ${payload.product}` : '',
-        '',
-        'Details:',
-        payload.message
-      ].filter(Boolean).join('\n');
-
-      const mailtoHref = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(`NORIX ${payload.inquiryType} Enquiry — ${payload.name}`)}&body=${encodeURIComponent(summaryText)}`;
-      const waHref = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(`Hello NORIX Team,\n\n${summaryText}`)}`;
+      const summary = `NORIX Enquiry (${payload.enquiryType})%0AName: ${encodeURIComponent(payload.name)}%0AOrg: ${encodeURIComponent(payload.organization)}%0APhone: ${encodeURIComponent(payload.phone)}%0AEmail: ${encodeURIComponent(payload.email)}%0ACity: ${encodeURIComponent(payload.city)}%0AProduct: ${encodeURIComponent(payload.product)}%0AMessage: ${encodeURIComponent(payload.message)}`;
+      const mailtoHref = `mailto:${targetEmail}?subject=${encodeURIComponent('NORIX Website Enquiry — ' + payload.enquiryType)}&body=${summary}`;
+      const waHref = `https://wa.me/${CONFIG.whatsappNumber}?text=${summary}`;
 
       if (CONFIG.formEndpoint) {
         if (submitBtn) {
@@ -237,21 +416,18 @@
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
           });
-          const result = await response.json().catch(() => ({ ok: response.ok }));
-          if (!response.ok || result.ok === false) throw new Error('Submission failed');
-
+          if (!response.ok) throw new Error('HTTP ' + response.status);
           if (statusBox) {
-            statusBox.dataset.state = 'success';
-            statusBox.className = 'form-status is-visible';
+            statusBox.setAttribute('data-state', 'success');
+            statusBox.classList.add('is-visible');
             statusBox.textContent = `Thank you, ${payload.name}. Your enquiry has been submitted and routed to ${targetEmail}. Our team will respond shortly.`;
           }
           form.reset();
-          updateRoutingNote();
-        } catch {
+        } catch (_) {
           if (statusBox) {
-            statusBox.dataset.state = 'error';
-            statusBox.className = 'form-status is-visible';
-            statusBox.innerHTML = `We could not submit automatically right now. You can send your filled enquiry directly: <a class="text-link" href="${mailtoHref}">Email ${targetEmail}</a> or <a class="text-link" href="${waHref}" target="_blank" rel="noopener noreferrer">Send via WhatsApp</a>.`;
+            statusBox.setAttribute('data-state', 'fallback');
+            statusBox.classList.add('is-visible');
+            statusBox.innerHTML = `We could not submit automatically right now. Send your filled enquiry directly: <a class="text-link" href="${mailtoHref}">Email ${targetEmail}</a> or <a class="text-link" href="${waHref}" target="_blank" rel="noopener noreferrer">Send via WhatsApp</a>.`;
           }
         } finally {
           if (submitBtn) {
@@ -259,31 +435,7 @@
             submitBtn.textContent = submitBtn.dataset.originalText || 'Submit Enquiry';
           }
         }
-      } else {
-        if (statusBox) {
-          statusBox.dataset.state = 'fallback';
-          statusBox.className = 'form-status is-visible';
-          statusBox.innerHTML = `Your details are validated and ready to send to <strong>${targetEmail}</strong>. Choose your preferred channel to complete submission immediately:<div class="btn-group" style="margin-top:12px;"><a class="btn btn-primary btn-sm" href="${mailtoHref}">Open Pre-Filled Email</a><a class="btn btn-secondary btn-sm" href="${waHref}" target="_blank" rel="noopener noreferrer">Send via WhatsApp</a></div>`;
-        }
       }
     });
   });
-
-  /* 6. Subtle Scroll Reveals */
-  const revealItems = [...document.querySelectorAll('[data-reveal]')];
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reducedMotion || !('IntersectionObserver' in window)) {
-    revealItems.forEach((el) => el.classList.add('is-visible'));
-  } else if (revealItems.length) {
-    document.documentElement.classList.add('motion-ready');
-    const io = new IntersectionObserver((entries, obs) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          obs.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -4% 0px' });
-    revealItems.forEach((el) => io.observe(el));
-  }
 })();
